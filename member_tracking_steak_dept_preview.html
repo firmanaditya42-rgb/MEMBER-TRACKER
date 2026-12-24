@@ -1,0 +1,1574 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Member Tracking Steak Dept — Interactive Preview</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      --sd-bg: #F8F7F4;
+      --sd-bg-subtle: #F1EFEA;
+      --sd-surface: #FFFFFF;
+      --sd-text: #1C1917;
+      --sd-text-sec: #57534E;
+      --sd-text-muted: #78716C;
+      --sd-border: #E5E1D8;
+      --sd-border-strong: #D1CBC0;
+      --sd-forest: #14532D;
+      --sd-forest-hover: #0F3F22;
+      --sd-forest-soft: #EBF3EE;
+      --sd-forest-border: #BDD5C5;
+      --sd-copper: #B45309;
+      --sd-copper-soft: #FDF3E7;
+      --sd-copper-border: #F2CFA2;
+      --sd-danger: #B91C1C;
+      --sd-danger-soft: #FDECEC;
+      --sd-danger-border: #F5C2C2;
+      --sd-slate: #3B5B7E;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background-color: var(--sd-bg);
+      color: var(--sd-text);
+      font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .tabular { font-variant-numeric: tabular-nums lining-nums; }
+    .touch-btn { min-height: 44px; }
+    .sd-card {
+      background: var(--sd-surface);
+      border: 1px solid var(--sd-border);
+      border-radius: 16px;
+      box-shadow: 0 1px 2px rgba(28, 25, 23, 0.04);
+    }
+    .sd-input {
+      width: 100%;
+      min-height: 44px;
+      padding: 10px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--sd-border-strong);
+      background: #FFFFFF;
+      color: var(--sd-text);
+      font-size: 14px;
+      outline: none;
+      transition: border-color 140ms ease, box-shadow 140ms ease;
+    }
+    .sd-input:focus {
+      border-color: var(--sd-forest);
+      box-shadow: 0 0 0 3px rgba(20, 83, 45, 0.12);
+    }
+    .drawer-enter { animation: slideIn 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+    @keyframes slideIn {
+      from { transform: translateX(100%); }
+      to { transform: translateX(0); }
+    }
+    .fade-in { animation: fadeIn 160ms ease; }
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    .modal-pop { animation: modalPop 180ms cubic-bezier(0.22, 1, 0.36, 1); }
+    @keyframes modalPop {
+      from { opacity: 0; transform: scale(0.95); }
+      to { opacity: 1; transform: scale(1); }
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="toast-root" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-[90vw] w-80 pointer-events-none"></div>
+
+  <script>
+    // =========================================================================
+    // DATA DEMO IN-MEMORY (Bukan localStorage — hanya untuk preview visual)
+    // =========================================================================
+    const DONUT_PALETTE = ['#14532D', '#3F7D58', '#B45309', '#3B5B7E', '#A68A3E', '#8C7E74', '#5B6B5E', '#9A5B47'];
+    const MONTH_NAMES = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+    const MONTH_SHORT = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+    const SOURCES = ['Walk-in','Reservasi','Komunitas Lari','Padel','Ads','KOL','Lainnya'];
+    const SEGMENT_LABELS = {
+      member_vip: 'Member VIP',
+      member_reguler: 'Member Reguler',
+      cs_reguler: 'CS Reguler'
+    };
+    const SEGMENT_BADGES = {
+      member_vip: 'VIP · Deposit + 7% & Free Parkir',
+      member_reguler: '7% + Free Parkir',
+      cs_reguler: 'Non-Member · Reservasi 7%'
+    };
+
+    const state = {
+      currentUser: null, // null -> login screen
+      selectedLoginAccountId: null,
+      loginPin: '',
+      loginError: '',
+      activeTab: 'dashboard', // 'dashboard' | 'member_vip' | 'member_reguler' | 'cs_reguler' | 'admin'
+      periodMonth: '2026-12',
+      donutSegment: 'all',
+      donutHover: null,
+      searchQuery: '',
+      serverFilter: 'all',
+      pendingOnly: false,
+      filterMonthOnly: false,
+      sortDir: 'desc',
+      drawerContactId: null,
+      inputOpen: false,
+      inputDefaultSeg: 'member_vip',
+      txMode: null, // 'spend' | 'top_up' | 'adjustment' | null
+      txAdjDir: 'add',
+      editingPinUserId: null,
+      confirmModal: null, // { title, description, variant, confirmLabel, onConfirm }
+      showVisitForm: false,
+
+      users: [
+        { id: 'u-admin', name: 'Admin', role: 'admin', pin: '123456', failed_attempts: 0, locked_until: null, updated_at: '2026-12-20T09:00:00Z' },
+        { id: 'u-kasir1', name: 'Kasir 1', role: 'cashier', pin: '234567', failed_attempts: 0, locked_until: null, updated_at: '2026-12-20T09:00:00Z' },
+        { id: 'u-kasir2', name: 'Kasir 2', role: 'cashier', pin: '345678', failed_attempts: 0, locked_until: null, updated_at: '2026-12-20T09:00:00Z' },
+      ],
+      servers: [
+        { id: 's-rudi', name: 'Rudi', is_active: true, created_at: '2026-01-10', deactivated_at: null },
+        { id: 's-dwiki', name: 'Dwiki', is_active: true, created_at: '2026-01-10', deactivated_at: null },
+        { id: 's-sonia', name: 'Sonia', is_active: true, created_at: '2026-01-15', deactivated_at: null },
+        { id: 's-sri', name: 'Sri', is_active: true, created_at: '2026-02-01', deactivated_at: null },
+        { id: 's-ria', name: 'Ria', is_active: true, created_at: '2026-02-12', deactivated_at: null },
+        { id: 's-apri', name: 'Apri', is_active: true, created_at: '2026-03-01', deactivated_at: null },
+      ],
+      contacts: [
+        { id: 'c1', name: 'Budi Santoso', phone_wa: '6281288011234', segment: 'member_vip', registered_at: '2026-08-08', member_registered_at: '2026-08-08', vip_deposit_joined_at: '2026-08-08', birth_month: 12, favorite_cut: 'Tomahawk Dry-Aged 1.2kg', source: 'Reservasi', deposit_balance: 3150000, created_by_server_id: 's-rudi', created_by_server_name: 'Rudi', opt_in_wa: true, opt_out_stop: false, notes: 'Suka meja pojok dekat jendela.' },
+        { id: 'c2', name: 'Clarissa Wijaya', phone_wa: '6281192023456', segment: 'member_vip', registered_at: '2026-09-14', member_registered_at: '2026-09-14', vip_deposit_joined_at: '2026-09-14', birth_month: 3, favorite_cut: 'Wagyu Ribeye MB7+', source: 'Padel', deposit_balance: 2580000, created_by_server_id: 's-dwiki', created_by_server_name: 'Dwiki', opt_in_wa: true, opt_out_stop: false, notes: '' },
+        { id: 'c3', name: 'Hendra Gunawan', phone_wa: '6281688035678', segment: 'member_vip', registered_at: '2026-10-05', member_registered_at: '2026-10-05', vip_deposit_joined_at: '2026-10-05', birth_month: 7, favorite_cut: 'Picanha Australian Wagyu', source: 'Komunitas Lari', deposit_balance: 2800000, created_by_server_id: 's-rudi', created_by_server_name: 'Rudi', opt_in_wa: true, opt_out_stop: false, notes: '' },
+        { id: 'c4', name: 'Evelyn Tanoto', phone_wa: '6281311047890', segment: 'member_vip', registered_at: '2026-11-19', member_registered_at: '2026-11-19', vip_deposit_joined_at: '2026-11-19', birth_month: 11, favorite_cut: 'Striploin Grain-Fed 300g', source: 'KOL', deposit_balance: 1850000, created_by_server_id: 's-sonia', created_by_server_name: 'Sonia', opt_in_wa: true, opt_out_stop: false, notes: '' },
+        { id: 'c5', name: 'Reza Mahendra', phone_wa: '6281599052468', segment: 'member_vip', registered_at: '2026-12-04', member_registered_at: '2026-12-04', vip_deposit_joined_at: '2026-12-04', birth_month: 1, favorite_cut: 'T-Bone Porterhouse 700g', source: 'Reservasi', deposit_balance: 3000000, created_by_server_id: 's-sri', created_by_server_name: 'Sri', opt_in_wa: true, opt_out_stop: false, notes: '' },
+        { id: 'c6', name: 'Michelle Halim', phone_wa: '6281788069012', segment: 'member_vip', registered_at: '2026-12-11', member_registered_at: '2026-12-11', vip_deposit_joined_at: '2026-12-11', birth_month: 5, favorite_cut: 'Tenderloin Filet Mignon', source: 'Ads', deposit_balance: 1520000, created_by_server_id: 's-apri', created_by_server_name: 'Apri', opt_in_wa: true, opt_out_stop: false, notes: '' },
+
+        { id: 'c7', name: 'Andi Pratama', phone_wa: '6281211071122', segment: 'member_reguler', registered_at: '2026-07-10', member_registered_at: '2026-07-10', vip_deposit_joined_at: null, birth_month: 2, favorite_cut: 'Ribeye 250g', source: 'Walk-in', deposit_balance: 0, created_by_server_id: 's-sonia', created_by_server_name: 'Sonia', opt_in_wa: true, opt_out_stop: false, notes: '' },
+        { id: 'c8', name: 'Nadia Kusuma', phone_wa: '6281398083344', segment: 'member_reguler', registered_at: '2026-09-21', member_registered_at: '2026-09-21', vip_deposit_joined_at: null, birth_month: 12, favorite_cut: 'Flat Iron Steak', source: 'Komunitas Lari', deposit_balance: 0, created_by_server_id: 's-ria', created_by_server_name: 'Ria', opt_in_wa: true, opt_out_stop: false, notes: '' },
+        { id: 'c9', name: 'Kevin Setiawan', phone_wa: '6281888095566', segment: 'member_reguler', registered_at: '2026-10-16', member_registered_at: '2026-10-16', vip_deposit_joined_at: null, birth_month: 9, favorite_cut: 'Hanger Steak', source: 'Padel', deposit_balance: 0, created_by_server_id: 's-dwiki', created_by_server_name: 'Dwiki', opt_in_wa: true, opt_out_stop: false, notes: '' },
+        { id: 'c10', name: 'Sinta Dewi', phone_wa: '6281912107788', segment: 'member_reguler', registered_at: '2026-10-24', member_registered_at: '2026-10-24', vip_deposit_joined_at: null, birth_month: 4, favorite_cut: 'Striploin 200g', source: 'Ads', deposit_balance: 0, created_by_server_id: 's-sri', created_by_server_name: 'Sri', opt_in_wa: true, opt_out_stop: true, notes: 'Minta tidak dihubungi promo WA.' },
+        { id: 'c11', name: 'Dimas Arya', phone_wa: '6281277119900', segment: 'member_reguler', registered_at: '2026-11-07', member_registered_at: '2026-11-07', vip_deposit_joined_at: null, birth_month: 8, favorite_cut: 'Short Ribs Braised', source: 'Reservasi', deposit_balance: 0, created_by_server_id: 's-rudi', created_by_server_name: 'Rudi', opt_in_wa: true, opt_out_stop: false, notes: '' },
+        { id: 'c12', name: 'Tasya Larasati', phone_wa: '6281366124321', segment: 'member_reguler', registered_at: '2026-11-22', member_registered_at: '2026-11-22', vip_deposit_joined_at: null, birth_month: 6, favorite_cut: 'Sirloin Meltique', source: 'KOL', deposit_balance: 0, created_by_server_id: 's-ria', created_by_server_name: 'Ria', opt_in_wa: true, opt_out_stop: false, notes: '' },
+        { id: 'c13', name: 'Fajar Nugroho', phone_wa: '6281544138765', segment: 'member_reguler', registered_at: '2026-12-09', member_registered_at: '2026-12-09', vip_deposit_joined_at: null, birth_month: 10, favorite_cut: 'Ribeye Black Angus', source: 'Walk-in', deposit_balance: 0, created_by_server_id: 's-apri', created_by_server_name: 'Apri', opt_in_wa: true, opt_out_stop: false, notes: '' },
+
+        { id: 'c14', name: 'Bima Saputra', phone_wa: '6285711141029', segment: 'cs_reguler', registered_at: '2026-08-17', member_registered_at: null, vip_deposit_joined_at: null, birth_month: null, favorite_cut: 'Striploin', source: 'Walk-in', deposit_balance: 0, created_by_server_id: 's-dwiki', created_by_server_name: 'Dwiki', opt_in_wa: true, opt_out_stop: false, notes: '' },
+        { id: 'c15', name: 'Jessica Lim', phone_wa: '6285822153847', segment: 'cs_reguler', registered_at: '2026-09-03', member_registered_at: null, vip_deposit_joined_at: null, birth_month: 12, favorite_cut: 'Tenderloin', source: 'Reservasi', deposit_balance: 0, created_by_server_id: 's-sonia', created_by_server_name: 'Sonia', opt_in_wa: true, opt_out_stop: false, notes: '' },
+        { id: 'c16', name: 'Arif Hidayat', phone_wa: '6285633165612', segment: 'cs_reguler', registered_at: '2026-10-12', member_registered_at: null, vip_deposit_joined_at: null, birth_month: 5, favorite_cut: '', source: 'Ads', deposit_balance: 0, created_by_server_id: 's-sri', created_by_server_name: 'Sri', opt_in_wa: true, opt_out_stop: false, notes: '' },
+        { id: 'c17', name: 'Putri Amanda', phone_wa: '6281244177430', segment: 'cs_reguler', registered_at: '2026-11-15', member_registered_at: null, vip_deposit_joined_at: null, birth_month: 8, favorite_cut: 'Ribeye', source: 'Walk-in', deposit_balance: 0, created_by_server_id: 's-ria', created_by_server_name: 'Ria', opt_in_wa: true, opt_out_stop: false, notes: '' },
+        { id: 'c18', name: 'Daniel Kristanto', phone_wa: '6281755189251', segment: 'cs_reguler', registered_at: '2026-12-06', member_registered_at: null, vip_deposit_joined_at: null, birth_month: null, favorite_cut: 'Picanha', source: 'Reservasi', deposit_balance: 0, created_by_server_id: 's-apri', created_by_server_name: 'Apri', opt_in_wa: true, opt_out_stop: false, notes: '' },
+        { id: 'c19', name: 'Rina Marlina', phone_wa: '6281966191357', segment: 'cs_reguler', registered_at: '2026-12-18', member_registered_at: null, vip_deposit_joined_at: null, birth_month: 2, favorite_cut: 'Sirloin', source: 'Lainnya', deposit_balance: 0, created_by_server_id: 's-rudi', created_by_server_name: 'Rudi', opt_in_wa: true, opt_out_stop: true, notes: '' },
+      ],
+      reachOutLogs: [
+        { id: 'r1', contact_id: 'c1', period_month: '2026-12', status: 'returned', note: 'Konfirmasi reservasi ulang tahun malam Minggu.', reached_by: 'Kasir 1', reached_at: '2026-12-15 14:20' },
+        { id: 'r2', contact_id: 'c2', period_month: '2026-12', status: 'replied', note: 'Tertarik menu limited cut Januari.', reached_by: 'Admin', reached_at: '2026-12-16 11:05' },
+        { id: 'r3', contact_id: 'c4', period_month: '2026-12', status: 'reached_out', note: 'Dikirim info AYCE side dish musiman.', reached_by: 'Kasir 1', reached_at: '2026-12-17 16:45' },
+        { id: 'r4', contact_id: 'c6', period_month: '2026-12', status: 'replied', note: 'Ajak rekan kantor minggu depan.', reached_by: 'Kasir 2', reached_at: '2026-12-19 10:15' },
+        { id: 'r5', contact_id: 'c7', period_month: '2026-12', status: 'reached_out', note: '', reached_by: 'Kasir 1', reached_at: '2026-12-14 13:00' },
+        { id: 'r6', contact_id: 'c9', period_month: '2026-12', status: 'returned', note: 'Datang berempat pakai diskon 7%.', reached_by: 'Admin', reached_at: '2026-12-18 19:10' },
+        { id: 'r7', contact_id: 'c12', period_month: '2026-12', status: 'reached_out', note: '', reached_by: 'Kasir 2', reached_at: '2026-12-20 15:30' },
+        { id: 'r8', contact_id: 'c15', period_month: '2026-12', status: 'reached_out', note: 'Ditawarkan upgrade Member Reguler.', reached_by: 'Kasir 1', reached_at: '2026-12-18 11:50' },
+        { id: 'r9', contact_id: 'c18', period_month: '2026-12', status: 'replied', note: 'Tertarik info VIP untuk meeting klien.', reached_by: 'Admin', reached_at: '2026-12-21 17:00' },
+      ],
+      depositTx: [
+        { id: 'tx1', contact_id: 'c1', type: 'top_up', amount: 5000000, balance_before: 0, balance_after: 5000000, bill_ref: null, note: 'Deposit awal pembukaan Member VIP', created_by: 'Admin', created_at: '2026-08-08 18:30' },
+        { id: 'tx2', contact_id: 'c1', type: 'spend', amount: 1850000, balance_before: 5000000, balance_after: 3150000, bill_ref: 'SD-202612-0041', note: 'Pemakaian makan malam keluarga', created_by: 'Kasir 1', created_at: '2026-12-10 20:15' },
+        { id: 'tx3', contact_id: 'c2', type: 'top_up', amount: 3500000, balance_before: 0, balance_after: 3500000, bill_ref: null, note: 'Deposit awal Member VIP', created_by: 'Admin', created_at: '2026-09-14 19:00' },
+        { id: 'tx4', contact_id: 'c2', type: 'spend', amount: 920000, balance_before: 3500000, balance_after: 2580000, bill_ref: 'SD-202612-0088', note: 'Dinner setelah main padel', created_by: 'Kasir 2', created_at: '2026-12-12 21:05' },
+        { id: 'tx5', contact_id: 'c3', type: 'top_up', amount: 4000000, balance_before: 0, balance_after: 4000000, bill_ref: null, note: 'Deposit awal Member VIP', created_by: 'Admin', created_at: '2026-10-05 17:45' },
+        { id: 'tx6', contact_id: 'c3', type: 'spend', amount: 1200000, balance_before: 4000000, balance_after: 2800000, bill_ref: 'SD-202612-0102', note: 'Makan bersama komunitas lari', created_by: 'Kasir 1', created_at: '2026-12-14 19:40' },
+        { id: 'tx7', contact_id: 'c4', type: 'top_up', amount: 2500000, balance_before: 0, balance_after: 2500000, bill_ref: null, note: 'Deposit awal Member VIP', created_by: 'Admin', created_at: '2026-11-19 18:10' },
+        { id: 'tx8', contact_id: 'c4', type: 'spend', amount: 650000, balance_before: 2500000, balance_after: 1850000, bill_ref: 'SD-202612-0115', note: 'Lunch meeting', created_by: 'Kasir 2', created_at: '2026-12-16 13:22' },
+        { id: 'tx9', contact_id: 'c5', type: 'top_up', amount: 3000000, balance_before: 0, balance_after: 3000000, bill_ref: null, note: 'Deposit awal Member VIP', created_by: 'Admin', created_at: '2026-12-04 19:20' },
+        { id: 'tx10', contact_id: 'c6', type: 'top_up', amount: 2000000, balance_before: 0, balance_after: 2000000, bill_ref: null, note: 'Deposit awal Member VIP', created_by: 'Admin', created_at: '2026-12-11 18:00' },
+        { id: 'tx11', contact_id: 'c6', type: 'spend', amount: 480000, balance_before: 2000000, balance_after: 1520000, bill_ref: 'SD-202612-0134', note: 'Makan berdua', created_by: 'Kasir 1', created_at: '2026-12-19 20:10' },
+      ],
+      visitLogs: [
+        { id: 'v1', contact_id: 'c1', visit_date: '2026-12-10', visit_type: 'reservation', discount_applied: true, free_parking_applied: true, recorded_by: 'Kasir 1' },
+        { id: 'v2', contact_id: 'c2', visit_date: '2026-12-12', visit_type: 'reservation', discount_applied: true, free_parking_applied: true, recorded_by: 'Kasir 2' },
+        { id: 'v3', contact_id: 'c3', visit_date: '2026-12-14', visit_type: 'walk_in', discount_applied: true, free_parking_applied: true, recorded_by: 'Kasir 1' },
+        { id: 'v4', contact_id: 'c9', visit_date: '2026-12-18', visit_type: 'reservation', discount_applied: true, free_parking_applied: true, recorded_by: 'Admin' },
+      ],
+      upgradesCountThisMonth: 2,
+      securityLogs: [
+        { id: 'sl1', event_type: 'DEPOSIT_SPEND', actor: 'Kasir 1', detail: 'Potong deposit "Michelle Halim" sebesar Rp 480.000 (Struk: SD-202612-0134).', created_at: '2026-12-19 20:10' },
+        { id: 'sl2', event_type: 'SEGMENT_UPGRADED', actor: 'Kasir 1', detail: 'Upgrade "Kevin Setiawan": cs_reguler → member_reguler.', created_at: '2026-12-18 18:25' },
+        { id: 'sl3', event_type: 'DEPOSIT_TOP_UP', actor: 'Admin', detail: 'Top-Up "Michelle Halim" sebesar Rp 2.000.000.', created_at: '2026-12-11 18:00' },
+        { id: 'sl4', event_type: 'SEED_COMPLETED', actor: 'Admin', detail: 'Seed awal 3 akun login & 6 server (Rudi, Dwiki, Sonia, Sri, Ria, Apri).', created_at: '2026-12-01 08:00' },
+      ],
+    };
+
+    // =========================================================================
+    // HELPERS
+    // =========================================================================
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+    const fmtRp = (n) => {
+      const safe = Math.round(Number(n) || 0);
+      return (safe < 0 ? '-Rp ' : 'Rp ') + Math.abs(safe).toLocaleString('id-ID');
+    };
+    const fmtPct = (v) => v.toFixed(1).replace('.', ',') + '%';
+    const normalizeWa = (raw) => {
+      const d = String(raw || '').replace(/\D/g, '');
+      if (!d) return '';
+      if (d.startsWith('62')) return d;
+      if (d.startsWith('0')) return '62' + d.slice(1);
+      if (d.startsWith('8')) return '62' + d;
+      return d;
+    };
+    const fmtPhone = (p) => {
+      const d = String(p || '').replace(/\D/g, '');
+      if (d.startsWith('62') && d.length >= 10) {
+        const r = d.slice(2);
+        return `+62 ${r.slice(0,3)}-${r.slice(3,7)}-${r.slice(7)}`;
+      }
+      return p;
+    };
+    const fmtPeriod = (pm) => {
+      const [y, m] = pm.split('-');
+      return `${MONTH_NAMES[Number(m) - 1] || m} ${y}`;
+    };
+    const fmtDateShort = (ymd) => {
+      if (!ymd) return '—';
+      const [y, m, d] = ymd.split('-');
+      return `${d} ${MONTH_SHORT[Number(m)-1] || m} ${y}`;
+    };
+    const nowStamp = () => {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+    };
+
+    function toast(msg, kind = 'success') {
+      const root = document.getElementById('toast-root');
+      const el = document.createElement('div');
+      const bg = kind === 'error' ? '#B91C1C' : kind === 'warning' ? '#B45309' : kind === 'info' ? '#1C1917' : '#14532D';
+      el.className = 'pointer-events-auto rounded-xl px-4 py-3 text-sm font-medium text-white shadow-lg flex items-center gap-2 fade-in';
+      el.style.background = bg;
+      el.innerHTML = `<span class="flex-1">${esc(msg)}</span>`;
+      root.appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 180ms'; setTimeout(() => el.remove(), 200); }, kind === 'error' ? 4200 : 2900);
+    }
+
+    function logSecurity(event_type, detail) {
+      state.securityLogs.unshift({
+        id: 'sl-' + Date.now(),
+        event_type,
+        actor: state.currentUser ? state.currentUser.name : 'System',
+        detail,
+        created_at: nowStamp(),
+      });
+    }
+
+    function logoSvg(size = 42) {
+      return `
+        <svg width="${size}" height="${size}" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" class="rounded-xl shrink-0">
+          <rect width="100" height="100" rx="22" fill="#14532D"/>
+          <circle cx="50" cy="50" r="38" fill="none" stroke="#A68A3E" stroke-width="2.4"/>
+          <text x="50" y="61" text-anchor="middle" fill="#F8F7F4" font-family="Georgia, 'Times New Roman', serif" font-size="34" font-weight="400" letter-spacing="1">SD</text>
+        </svg>
+      `;
+    }
+
+    function getWaTemplates(c) {
+      const first = c.name.trim().split(/\s+/)[0] || c.name;
+      const isVip = c.segment === 'member_vip';
+      const isMem = isVip || c.segment === 'member_reguler';
+      const bMonth = c.birth_month ? MONTH_NAMES[c.birth_month - 1] : null;
+      return [
+        {
+          title: isVip ? 'Sambutan Member VIP' : isMem ? 'Sambutan Member Reguler' : 'Sapaan CS Reguler',
+          sub: '7% + Free Parkir tanpa reservasi',
+          text: isVip
+            ? `Halo Kak ${first}, terima kasih sudah bergabung sebagai Member VIP Steak Dept Gading Serpong! Benefit aktif Kakak: Diskon 7% (cap), Free Parkir tanpa reservasi, akses awal menu spesial/limited cut, dan komplimen bulan ulang tahun. Sisa saldo deposit Kakak tercatat ${fmtRp(c.deposit_balance)}. Sampai jumpa!`
+            : isMem
+              ? `Halo Kak ${first}, selamat datang sebagai Member Reguler Steak Dept Gading Serpong! Nikmati Diskon 7% (cap), Free Parkir tanpa reservasi, akses awal limited cut, & komplimen ulang tahun.`
+              : `Halo Kak ${first}, terima kasih sudah mampir ke Steak Dept Gading Serpong! Untuk reservasi berikutnya Kakak bisa dapat Diskon 7% (cap), atau upgrade ke Member untuk Free Parkir tanpa reservasi.`,
+        },
+        {
+          title: 'Sapaan H+21',
+          sub: 'Info AYCE side dish musiman / limited cut',
+          text: `Halo Kak ${first}, minggu ini di Steak Dept Gading Serpong ada AYCE side dish musiman & limited cut baru${c.favorite_cut ? ` (${c.favorite_cut})` : ''}. ${isVip ? `Sisa saldo deposit ${fmtRp(c.deposit_balance)} bisa langsung dipakai kapan saja. ` : ''}Mau kami siapkan meja?`,
+        },
+        {
+          title: 'Komplimen Bulan Ulang Tahun',
+          sub: bMonth ? `Ulang tahun bulan ${bMonth}` : 'Apresiasi spesial ulang tahun',
+          text: `Selamat bulan ulang tahun${bMonth ? ` (${bMonth})` : ''}, Kak ${first}! Sebagai apresiasi Steak Dept Gading Serpong, Kakak berhak komplimen spesial ulang tahun saat berkunjung bulan ini${isMem ? ' plus Diskon 7% & Free Parkir tanpa reservasi' : ''}.`,
+        },
+      ];
+    }
+
+    // =========================================================================
+    // COMPUTATIONS
+    // =========================================================================
+    function getReachLog(contactId, pm) {
+      return state.reachOutLogs.find(l => l.contact_id === contactId && l.period_month === pm) || null;
+    }
+
+    function computeDashboard() {
+      const year = Number(state.periodMonth.slice(0, 4));
+      let totalVip = 0, totalReg = 0, totalCs = 0, totalDep = 0, stopCount = 0, eligible = 0, reached = 0;
+      const monthly = Array.from({ length: 12 }, (_, i) => ({
+        month: `${year}-${String(i + 1).padStart(2, '0')}`,
+        label: MONTH_SHORT[i],
+        vip: 0, reg: 0, cs: 0, total: 0
+      }));
+
+      for (const c of state.contacts) {
+        if (c.segment === 'member_vip') { totalVip++; totalDep += c.deposit_balance; }
+        else if (c.segment === 'member_reguler') totalReg++;
+        else totalCs++;
+
+        if (c.opt_out_stop) stopCount++;
+        else {
+          eligible++;
+          const rl = getReachLog(c.id, state.periodMonth);
+          if (rl && rl.status !== 'pending') reached++;
+        }
+
+        if (c.vip_deposit_joined_at && c.vip_deposit_joined_at.startsWith(year + '-')) {
+          monthly[Number(c.vip_deposit_joined_at.slice(5, 7)) - 1].vip++;
+        }
+        if (c.segment === 'member_reguler' && c.member_registered_at && c.member_registered_at.startsWith(year + '-')) {
+          monthly[Number(c.member_registered_at.slice(5, 7)) - 1].reg++;
+        }
+        if (c.segment === 'cs_reguler' && c.registered_at && c.registered_at.startsWith(year + '-')) {
+          monthly[Number(c.registered_at.slice(5, 7)) - 1].cs++;
+        }
+      }
+      monthly.forEach(m => m.total = m.vip + m.reg + m.cs);
+
+      let topUpMonth = 0, spendMonth = 0;
+      for (const t of state.depositTx) {
+        if (!t.created_at.startsWith(state.periodMonth)) continue;
+        if (t.type === 'top_up') topUpMonth += t.amount;
+        if (t.type === 'spend') spendMonth += t.amount;
+      }
+
+      // All-time Donut Chart per Server
+      const activeMap = new Map(state.servers.map(s => [s.name, s.is_active]));
+      const dMap = new Map();
+      let dTotal = 0;
+      for (const c of state.contacts) {
+        if (state.donutSegment !== 'all' && c.segment !== state.donutSegment) continue;
+        const name = c.created_by_server_name;
+        const isActive = activeMap.has(name) ? activeMap.get(name) : false;
+        const prev = dMap.get(name);
+        if (prev) prev.count++;
+        else dMap.set(name, { name, is_active: isActive, count: 1 });
+        dTotal++;
+      }
+      const slices = Array.from(dMap.values())
+        .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+        .map((s, idx) => ({
+          ...s,
+          label: s.is_active ? s.name : `${s.name} (Nonaktif)`,
+          pct: dTotal > 0 ? Math.round((s.count / dTotal) * 1000) / 10 : 0,
+          color: DONUT_PALETTE[idx % DONUT_PALETTE.length],
+        }));
+
+      const repeatCount = state.visitLogs.filter(v => v.visit_date.startsWith(state.periodMonth)).length;
+      const pending = Math.max(0, eligible - reached);
+      const coverage = eligible > 0 ? Math.round((reached / eligible) * 1000) / 10 : 0;
+
+      return { year, totalVip, totalReg, totalCs, totalAll: state.contacts.length, totalDep, topUpMonth, spendMonth, stopCount, eligible, reached, pending, coverage, repeatCount, monthly, donut: { total: dTotal, slices } };
+    }
+
+    function buildDonutSvg(slices, total) {
+      if (total === 0) return '';
+      const r = 74, cx = 100, cy = 100, circ = 2 * Math.PI * r;
+      let offset = 0;
+      const paths = slices.map((s, i) => {
+        const len = (s.count / total) * circ;
+        const dash = `${Math.max(0, len - 1.5)} ${circ}`;
+        const el = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${s.color}" stroke-width="26" stroke-dasharray="${dash}" stroke-dashoffset="${-offset}" transform="rotate(-90 ${cx} ${cy})" style="cursor:pointer;transition:stroke-width 150ms,opacity 150ms;opacity:${state.donutHover === null || state.donutHover === i ? 1 : 0.45}" onmouseenter="state.donutHover=${i};render()" onmouseleave="state.donutHover=null;render()"/>`;
+        offset += len;
+        return el;
+      }).join('');
+      const activeSlice = state.donutHover !== null ? slices[state.donutHover] : null;
+      return `
+        <svg viewBox="0 0 200 200" class="w-[210px] h-[210px] shrink-0">
+          ${paths}
+          <text x="100" y="96" text-anchor="middle" fill="#1C1917" font-size="${activeSlice ? 24 : 28}" font-weight="800" class="tabular">${activeSlice ? activeSlice.count : total}</text>
+          <text x="100" y="116" text-anchor="middle" fill="#78716C" font-size="11" font-weight="700">${activeSlice ? esc(fmtPct(activeSlice.pct)) : 'TOTAL DATA'}</text>
+        </svg>
+      `;
+    }
+
+    function buildBarChartSvg(monthly) {
+      const maxVal = Math.max(4, ...monthly.map(m => m.total));
+      const w = 600, h = 230, padL = 32, padB = 30, padT = 14, padR = 8;
+      const plotW = w - padL - padR, plotH = h - padT - padB;
+      const colW = plotW / 12;
+      const barW = Math.min(28, colW * 0.58);
+      const gridLines = [0, 0.5, 1].map(f => {
+        const y = padT + plotH - f * plotH;
+        const val = Math.round(f * maxVal);
+        return `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="#E5E1D8" stroke-dasharray="${f === 0 ? '' : '3 3'}"/><text x="${padL - 8}" y="${y + 4}" text-anchor="end" fill="#78716C" font-size="12" class="tabular">${val}</text>`;
+      }).join('');
+      const bars = monthly.map((m, i) => {
+        const x = padL + i * colW + (colW - barW) / 2;
+        const hVip = (m.vip / maxVal) * plotH;
+        const hReg = (m.reg / maxVal) * plotH;
+        const hCs = (m.cs / maxVal) * plotH;
+        const yVip = padT + plotH - hVip;
+        const yReg = yVip - hReg;
+        const yCs = yReg - hCs;
+        const isAct = m.month === state.periodMonth;
+        return `
+          <g>
+            ${isAct ? `<rect x="${padL + i * colW + 2}" y="${padT}" width="${colW - 4}" height="${plotH}" rx="6" fill="#EBF3EE"/>` : ''}
+            ${hVip > 0 ? `<rect x="${x}" y="${yVip}" width="${barW}" height="${hVip}" fill="#14532D" rx="2"><title>${m.label}: VIP ${m.vip}</title></rect>` : ''}
+            ${hReg > 0 ? `<rect x="${x}" y="${yReg}" width="${barW}" height="${hReg}" fill="#3F7D58" rx="1"><title>${m.label}: Reguler ${m.reg}</title></rect>` : ''}
+            ${hCs > 0 ? `<rect x="${x}" y="${yCs}" width="${barW}" height="${hCs}" fill="#A68A3E" rx="3"><title>${m.label}: CS ${m.cs}</title></rect>` : ''}
+            <text x="${x + barW / 2}" y="${h - 8}" text-anchor="middle" fill="${isAct ? '#14532D' : '#57534E'}" font-weight="${isAct ? '800' : '500'}" font-size="12">${m.label}</text>
+          </g>
+        `;
+      }).join('');
+      return `
+        <svg viewBox="0 0 ${w} ${h}" class="w-full h-auto">
+          ${gridLines}
+          ${bars}
+        </svg>
+        <div class="flex flex-wrap items-center gap-4 mt-2 text-xs font-semibold text-[#57534E]">
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm" style="background:#14532D"></span>Member VIP Baru</span>
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm" style="background:#3F7D58"></span>Member Reguler Baru</span>
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm" style="background:#A68A3E"></span>CS Reguler Baru</span>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // ACTIONS
+    // =========================================================================
+    window.selectLoginAccount = (id) => {
+      state.selectedLoginAccountId = id;
+      state.loginPin = '';
+      state.loginError = '';
+      render();
+    };
+    window.backToProfiles = () => {
+      state.selectedLoginAccountId = null;
+      state.loginPin = '';
+      state.loginError = '';
+      render();
+    };
+    window.pressPin = (d) => {
+      const acc = state.users.find(u => u.id === state.selectedLoginAccountId);
+      if (!acc || (acc.locked_until && acc.locked_until > Date.now())) return;
+      if (state.loginPin.length >= 6) return;
+      state.loginPin += d;
+      state.loginError = '';
+      if (state.loginPin.length === 6) {
+        if (state.loginPin === acc.pin) {
+          acc.failed_attempts = 0;
+          acc.locked_until = null;
+          state.currentUser = acc;
+          state.selectedLoginAccountId = null;
+          state.loginPin = '';
+          state.activeTab = 'dashboard';
+          logSecurity('LOGIN_SUCCESS', `Login berhasil sebagai "${acc.name}" (${acc.role}).`);
+          toast(`Selamat datang, ${acc.name}!`, 'success');
+        } else {
+          acc.failed_attempts++;
+          if (acc.failed_attempts >= 5) {
+            acc.locked_until = Date.now() + 15 * 60 * 1000;
+            state.loginError = `PIN salah 5x berturut-turut. Akun ${acc.name} dikunci 15 menit.`;
+            logSecurity('ACCOUNT_LOCKED', `Akun "${acc.name}" dikunci 15 menit setelah 5x gagal PIN.`);
+          } else {
+            state.loginError = `PIN salah. Sisa percobaan: ${5 - acc.failed_attempts}x.`;
+            logSecurity('LOGIN_FAILED_PIN', `PIN salah untuk "${acc.name}" (${acc.failed_attempts}/5).`);
+          }
+          state.loginPin = '';
+        }
+      }
+      render();
+    };
+    window.clearPin = () => { state.loginPin = ''; state.loginError = ''; render(); };
+    window.backspacePin = () => { state.loginPin = state.loginPin.slice(0, -1); state.loginError = ''; render(); };
+    window.quickDemoLogin = (id) => {
+      const acc = state.users.find(u => u.id === id);
+      if (!acc) return;
+      acc.failed_attempts = 0;
+      acc.locked_until = null;
+      state.currentUser = acc;
+      state.activeTab = 'dashboard';
+      toast(`Mode Preview: masuk sebagai ${acc.name} (${acc.role}).`, 'success');
+      render();
+    };
+    window.logout = () => {
+      state.currentUser = null;
+      state.drawerContactId = null;
+      state.inputOpen = false;
+      state.txMode = null;
+      toast('Sesi dikunci. Pilih akun untuk masuk kembali.', 'info');
+      render();
+    };
+    window.setTab = (tab) => {
+      state.activeTab = tab;
+      state.searchQuery = '';
+      state.pendingOnly = false;
+      state.filterMonthOnly = false;
+      render();
+    };
+    window.jumpPending = () => {
+      state.activeTab = 'member_vip';
+      state.pendingOnly = true;
+      render();
+    };
+    window.openInputNew = (seg) => {
+      state.inputDefaultSeg = seg || (['member_vip','member_reguler','cs_reguler'].includes(state.activeTab) ? state.activeTab : 'member_vip');
+      state.inputOpen = true;
+      render();
+    };
+    window.openContact = (id) => {
+      state.drawerContactId = id;
+      state.txMode = null;
+      state.showVisitForm = false;
+      render();
+    };
+    window.closeDrawer = () => { state.drawerContactId = null; state.txMode = null; render(); };
+
+    window.toggleReachOut = (contactId, checked) => {
+      const c = state.contacts.find(x => x.id === contactId);
+      if (!c || c.opt_out_stop) return;
+      const ex = getReachLog(contactId, state.periodMonth);
+      if (ex) {
+        ex.status = checked ? 'reached_out' : 'pending';
+        ex.reached_by = state.currentUser.name;
+        ex.reached_at = nowStamp();
+      } else {
+        state.reachOutLogs.unshift({
+          id: 'r-' + Date.now(),
+          contact_id: contactId,
+          period_month: state.periodMonth,
+          status: checked ? 'reached_out' : 'pending',
+          note: '',
+          reached_by: state.currentUser.name,
+          reached_at: nowStamp(),
+        });
+      }
+      toast(checked ? `${c.name} ditandai Sudah Reach Out (${state.periodMonth}).` : `Reach out ${c.name} diubah ke Pending.`);
+      render();
+    };
+
+    window.askUpgrade = (contactId, targetSeg) => {
+      const c = state.contacts.find(x => x.id === contactId);
+      if (!c) return;
+      state.confirmModal = {
+        title: 'Konfirmasi Upgrade Segmen',
+        description: `Upgrade "${c.name}" dari ${SEGMENT_LABELS[c.segment]} ke ${SEGMENT_LABELS[targetSeg]}?\n\nHistori reach out dan server pembuat (${c.created_by_server_name}) tetap utuh.`,
+        variant: 'forest',
+        confirmLabel: 'Ya, Upgrade Sekarang',
+        onConfirm: () => {
+          const prev = c.segment;
+          c.segment = targetSeg;
+          const today = state.periodMonth + '-24';
+          if (!c.member_registered_at) c.member_registered_at = today;
+          if (targetSeg === 'member_vip') c.vip_deposit_joined_at = today;
+          state.upgradesCountThisMonth++;
+          logSecurity('SEGMENT_UPGRADED', `Upgrade "${c.name}": ${prev} → ${targetSeg}.`);
+          state.confirmModal = null;
+          toast(`${c.name} berhasil di-upgrade ke ${SEGMENT_LABELS[targetSeg]}!`);
+          render();
+        }
+      };
+      render();
+    };
+
+    window.submitNewContact = (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const seg = f.seg.value;
+      const name = f.name.value.trim();
+      const phone = normalizeWa(f.phone.value);
+      const serverId = f.server_id.value;
+      const birthMonth = f.birth_month.value ? Number(f.birth_month.value) : null;
+      const cut = f.favorite_cut.value.trim();
+      const source = f.source.value;
+      const optIn = f.opt_in.checked;
+      const notes = f.notes.value.trim();
+      const initDep = state.currentUser.role === 'admin' && seg === 'member_vip' ? Math.max(0, Math.round(Number((f.initial_deposit?.value || '').replace(/\D/g, '') || 0))) : 0;
+
+      if (!serverId) return toast('Wajib pilih Server aktif.', 'error');
+      if (!optIn) return toast('Wajib centang Opt-in WA (PP 33/2026).', 'error');
+      if (phone.length < 10) return toast('Nomor WA tidak valid.', 'error');
+      if (state.contacts.some(c => c.phone_wa === phone)) return toast('Nomor WA sudah terdaftar (duplikat diblokir).', 'error');
+
+      const srv = state.servers.find(s => s.id === serverId);
+      const id = 'c-' + Date.now();
+      const today = '2026-12-24';
+      state.contacts.unshift({
+        id, name, phone_wa: phone, segment: seg,
+        registered_at: today,
+        member_registered_at: seg !== 'cs_reguler' ? today : null,
+        vip_deposit_joined_at: seg === 'member_vip' ? today : null,
+        birth_month: birthMonth, favorite_cut: cut, source,
+        deposit_balance: initDep,
+        created_by_server_id: srv.id, created_by_server_name: srv.name,
+        opt_in_wa: true, opt_out_stop: false, notes,
+      });
+      if (initDep > 0) {
+        state.depositTx.unshift({
+          id: 'tx-' + Date.now(), contact_id: id, type: 'top_up',
+          amount: initDep, balance_before: 0, balance_after: initDep,
+          bill_ref: null, note: 'Deposit awal pendaftaran Member VIP',
+          created_by: state.currentUser.name, created_at: nowStamp(),
+        });
+      }
+      logSecurity('CONTACT_CREATED', `Input baru "${name}" (${seg}) oleh server "${srv.name}".`);
+      state.inputOpen = false;
+      state.activeTab = seg;
+      toast(`${name} berhasil ditambahkan ke ${SEGMENT_LABELS[seg]}.`);
+      render();
+    };
+
+    window.submitDepositTx = (e) => {
+      e.preventDefault();
+      const c = state.contacts.find(x => x.id === state.drawerContactId);
+      if (!c) return;
+      const mode = state.txMode;
+      const amount = Math.round(Number(e.target.amount.value.replace(/\D/g, '') || 0));
+      const billRef = (e.target.bill_ref?.value || '').trim();
+      const note = (e.target.note?.value || '').trim();
+      if (amount <= 0) return toast('Nominal harus > Rp 0.', 'error');
+      if (mode === 'spend') {
+        if (!billRef) return toast('No. Struk POS wajib diisi.', 'error');
+        if (amount > c.deposit_balance) return toast(`Saldo tidak cukup! Sisa saldo ${fmtRp(c.deposit_balance)}.`, 'error');
+      }
+      if (mode === 'adjustment') {
+        if (!note) return toast('Alasan koreksi wajib diisi.', 'error');
+        if (state.txAdjDir === 'subtract' && amount > c.deposit_balance) return toast('Pengurangan melebihi saldo.', 'error');
+      }
+
+      const after = mode === 'top_up' ? c.deposit_balance + amount
+        : mode === 'spend' ? c.deposit_balance - amount
+        : state.txAdjDir === 'add' ? c.deposit_balance + amount : c.deposit_balance - amount;
+
+      state.confirmModal = {
+        title: mode === 'spend' ? 'Konfirmasi Potong Deposit' : mode === 'top_up' ? 'Konfirmasi Top-Up Deposit' : 'Konfirmasi Koreksi Saldo',
+        description: `${mode === 'spend' ? `Potong saldo "${c.name}" sebesar ${fmtRp(amount)}\nNo. Struk: ${billRef}` : mode === 'top_up' ? `Top-Up "${c.name}" sebesar +${fmtRp(amount)}` : `Koreksi (${state.txAdjDir === 'add' ? 'Tambah' : 'Kurang'}) ${fmtRp(amount)}`}\n\nSaldo: ${fmtRp(c.deposit_balance)} → ${fmtRp(after)}\nDicatat permanen (immutable) atas nama ${state.currentUser.name}.`,
+        variant: mode === 'spend' ? 'copper' : 'forest',
+        confirmLabel: 'Ya, Proses Transaksi',
+        onConfirm: () => {
+          const before = c.deposit_balance;
+          c.deposit_balance = after;
+          state.depositTx.unshift({
+            id: 'tx-' + Date.now(), contact_id: c.id, type: mode, amount,
+            balance_before: before, balance_after: after,
+            bill_ref: billRef || null,
+            note: mode === 'adjustment' ? `[${state.txAdjDir === 'add' ? 'Koreksi Tambah' : 'Koreksi Kurang'}] ${note}` : note || null,
+            created_by: state.currentUser.name, created_at: nowStamp(),
+          });
+          logSecurity(`DEPOSIT_${mode.toUpperCase()}`, `${mode} "${c.name}" ${fmtRp(amount)} (${fmtRp(before)} → ${fmtRp(after)}).`);
+          state.confirmModal = null;
+          state.txMode = null;
+          toast(`Transaksi berhasil! Saldo baru: ${fmtRp(after)}.`);
+          render();
+        }
+      };
+      render();
+    };
+
+    window.submitReachLog = (e) => {
+      e.preventDefault();
+      const c = state.contacts.find(x => x.id === state.drawerContactId);
+      if (!c) return;
+      const status = e.target.status.value;
+      const note = e.target.note.value.trim();
+      const ex = getReachLog(c.id, state.periodMonth);
+      if (ex) { ex.status = status; ex.note = note; ex.reached_by = state.currentUser.name; ex.reached_at = nowStamp(); }
+      else state.reachOutLogs.unshift({ id: 'r-' + Date.now(), contact_id: c.id, period_month: state.periodMonth, status, note, reached_by: state.currentUser.name, reached_at: nowStamp() });
+      toast(`Log reach out ${state.periodMonth} disimpan.`);
+      render();
+    };
+
+    window.submitVisit = (e) => {
+      e.preventDefault();
+      const c = state.contacts.find(x => x.id === state.drawerContactId);
+      if (!c) return;
+      state.visitLogs.unshift({
+        id: 'v-' + Date.now(), contact_id: c.id,
+        visit_date: e.target.visit_date.value,
+        visit_type: e.target.visit_type.value,
+        discount_applied: e.target.discount.checked,
+        free_parking_applied: e.target.parking.checked,
+        recorded_by: state.currentUser.name,
+      });
+      state.showVisitForm = false;
+      toast('Kunjungan ulang dicatat.');
+      render();
+    };
+
+    window.toggleStop = (id) => {
+      const c = state.contacts.find(x => x.id === id);
+      if (!c) return;
+      state.confirmModal = {
+        title: c.opt_out_stop ? 'Cabut Status STOP?' : 'Tandai STOP — Jangan Hubungi?',
+        description: c.opt_out_stop ? `Aktifkan kembali Chat WA untuk "${c.name}"?` : `Tombol Chat WA untuk "${c.name}" akan dinonaktifkan otomatis.`,
+        variant: c.opt_out_stop ? 'forest' : 'danger',
+        confirmLabel: 'Ya, Simpan',
+        onConfirm: () => {
+          c.opt_out_stop = !c.opt_out_stop;
+          state.confirmModal = null;
+          toast(c.opt_out_stop ? 'Ditandai STOP — Jangan Hubungi.' : 'Status STOP dicabut.', c.opt_out_stop ? 'warning' : 'success');
+          render();
+        }
+      };
+      render();
+    };
+
+    window.askDeleteContact = (id) => {
+      const c = state.contacts.find(x => x.id === id);
+      if (!c) return;
+      state.confirmModal = {
+        title: 'Hapus Permanen Data Kontak?',
+        description: `Hapus "${c.name}" secara permanen?\nBaris riwayat buku besar deposit_transactions tetap tersimpan immutable.`,
+        variant: 'danger',
+        confirmLabel: 'Ya, Hapus Permanen',
+        onConfirm: () => {
+          state.contacts = state.contacts.filter(x => x.id !== id);
+          logSecurity('CONTACT_DELETED', `Hapus permanen kontak "${c.name}" (${c.phone_wa}).`);
+          state.confirmModal = null;
+          state.drawerContactId = null;
+          toast(`Kontak "${c.name}" dihapus permanen.`);
+          render();
+        }
+      };
+      render();
+    };
+
+    window.addServer = (e) => {
+      e.preventDefault();
+      const name = e.target.srv_name.value.trim();
+      if (!name) return;
+      if (state.servers.some(s => s.name.toLowerCase() === name.toLowerCase())) return toast('Nama server sudah ada.', 'error');
+      state.servers.push({ id: 's-' + Date.now(), name, is_active: true, created_at: '2026-12-24', deactivated_at: null });
+      logSecurity('SERVER_CREATED', `Menambahkan server baru "${name}".`);
+      toast(`Server "${name}" ditambahkan.`);
+      render();
+    };
+
+    window.askToggleServer = (id) => {
+      const s = state.servers.find(x => x.id === id);
+      if (!s) return;
+      state.confirmModal = {
+        title: s.is_active ? `Nonaktifkan Server "${s.name}"?` : `Aktifkan Kembali "${s.name}"?`,
+        description: s.is_active
+          ? `Server "${s.name}" akan disembunyikan dari dropdown input baru (soft delete).\n\nData member lama dan Donut Chart sepanjang masa TETAP menampilkan "${s.name} (Nonaktif)".`
+          : `Server "${s.name}" akan muncul kembali di dropdown input baru.`,
+        variant: s.is_active ? 'copper' : 'forest',
+        confirmLabel: s.is_active ? 'Ya, Nonaktifkan' : 'Ya, Aktifkan',
+        onConfirm: () => {
+          s.is_active = !s.is_active;
+          s.deactivated_at = s.is_active ? null : '2026-12-24';
+          logSecurity(s.is_active ? 'SERVER_REACTIVATED' : 'SERVER_DEACTIVATED', `${s.is_active ? 'Mengaktifkan' : 'Menonaktifkan (soft delete)'} server "${s.name}".`);
+          state.confirmModal = null;
+          toast(s.is_active ? `Server "${s.name}" aktif kembali.` : `Server "${s.name}" dinonaktifkan.`);
+          render();
+        }
+      };
+      render();
+    };
+
+    window.saveNewPin = (e) => {
+      e.preventDefault();
+      const u = state.users.find(x => x.id === state.editingPinUserId);
+      if (!u) return;
+      const p1 = e.target.p1.value.trim();
+      const p2 = e.target.p2.value.trim();
+      if (!/^\d{6}$/.test(p1)) return toast('PIN harus 6 digit angka.', 'error');
+      if (p1 !== p2) return toast('Konfirmasi PIN tidak cocok.', 'error');
+      u.pin = p1;
+      u.failed_attempts = 0;
+      u.locked_until = null;
+      u.updated_at = nowStamp();
+      logSecurity('PIN_RESET', `Admin mengganti PIN 6 digit untuk "${u.name}".`);
+      state.editingPinUserId = null;
+      toast(`PIN "${u.name}" berhasil diperbarui!`);
+      render();
+    };
+
+    window.unlockUser = (id) => {
+      const u = state.users.find(x => x.id === id);
+      if (!u) return;
+      u.failed_attempts = 0;
+      u.locked_until = null;
+      logSecurity('ACCOUNT_UNLOCKED', `Admin membuka kunci akun "${u.name}".`);
+      toast(`Kunci akun "${u.name}" dibuka.`);
+      render();
+    };
+
+    // =========================================================================
+    // RENDER VIEWS
+    // =========================================================================
+    function renderLogin() {
+      const sel = state.users.find(u => u.id === state.selectedLoginAccountId);
+      const isLocked = sel?.locked_until && sel.locked_until > Date.now();
+      return `
+        <div class="min-h-screen flex items-center justify-center p-4" style="background:var(--sd-bg)">
+          <div class="w-full max-w-[440px] sd-card p-6 sm:p-8 shadow-md">
+            <div class="flex flex-col items-center text-center mb-6">
+              ${logoSvg(68)}
+              <h1 class="mt-3 text-xl font-extrabold tracking-tight text-[#1C1917]">Member Tracking Steak Dept</h1>
+              <p class="mt-1 text-sm text-[#78716C]">Gading Serpong · CRM &amp; Pelacakan Deposit</p>
+            </div>
+
+            <div class="mb-5 rounded-xl px-3.5 py-2.5 text-xs font-medium leading-relaxed" style="background:var(--sd-forest-soft);border:1px solid var(--sd-forest-border);color:var(--sd-forest)">
+              <strong>Interactive Preview:</strong> Gunakan PIN demo <strong>123456</strong> (Admin), <strong>234567</strong> (Kasir 1), atau <strong>345678</strong> (Kasir 2) — atau klik tombol <em>Masuk</em> cepat di bawah.
+            </div>
+
+            ${!sel ? `
+              <div class="flex flex-col gap-3">
+                ${state.users.map(u => {
+                  const lk = u.locked_until && u.locked_until > Date.now();
+                  return `
+                    <div class="rounded-2xl border p-3 flex items-center justify-between gap-2 transition hover:border-[#14532D] ${lk ? 'border-[#F5C2C2] bg-[#FFF7F7]' : 'border-[#D1CBC0] bg-white'}">
+                      <button type="button" onclick="selectLoginAccount('${u.id}')" class="flex-1 flex items-center gap-3 text-left touch-btn">
+                        <div class="w-11 h-11 rounded-full flex items-center justify-center text-white font-bold text-sm shrink-0" style="background:${u.role === 'admin' ? '#14532D' : '#3B5B7E'}">${u.role === 'admin' ? 'AD' : u.name.slice(-1) === '1' ? 'K1' : 'K2'}</div>
+                        <div>
+                          <div class="font-bold text-base text-[#1C1917]">${esc(u.name)}</div>
+                          <div class="text-xs font-semibold" style="color:${lk ? '#B91C1C' : '#78716C'}">${lk ? 'Terkunci 15 menit' : u.role === 'admin' ? 'Administrator · Penuh' : 'Kasir · Operasional'}</div>
+                        </div>
+                      </button>
+                      <button type="button" onclick="quickDemoLogin('${u.id}')" class="px-3 py-2 rounded-xl text-xs font-bold touch-btn" style="background:var(--sd-forest-soft);color:var(--sd-forest);border:1px solid var(--sd-forest-border)">Masuk</button>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+              <p class="mt-5 text-center text-xs text-[#78716C]">Pendaftaran publik dinonaktifkan · Auto-lock 15 menit</p>
+            ` : `
+              <button type="button" onclick="backToProfiles()" class="touch-btn px-2 text-sm font-semibold text-[#57534E] hover:text-[#1C1917] mb-2">← Ganti Akun</button>
+              <div class="text-center">
+                <div class="text-lg font-extrabold text-[#1C1917]">${esc(sel.name)}</div>
+                <div class="text-xs text-[#78716C] mt-0.5">Masukkan PIN 6 digit pribadi</div>
+              </div>
+              <div class="flex items-center justify-center gap-3.5 my-5">
+                ${Array.from({length:6}).map((_,i)=>`<span class="w-4 h-4 rounded-full border-2 transition-all ${i < state.loginPin.length ? 'bg-[#14532D] border-[#14532D] scale-110' : state.loginError ? 'border-[#B91C1C] bg-[#FDECEC]' : 'border-[#D1CBC0]'}"></span>`).join('')}
+              </div>
+              ${state.loginError ? `<div class="mb-4 rounded-xl px-3 py-2.5 text-center text-xs font-semibold" style="background:var(--sd-danger-soft);border:1px solid var(--sd-danger-border);color:var(--sd-danger)">${esc(state.loginError)}</div>` : ''}
+              <div class="grid grid-cols-3 gap-2.5">
+                ${['1','2','3','4','5','6','7','8','9'].map(d => `<button type="button" ${isLocked?'disabled':''} onclick="pressPin('${d}')" class="h-14 rounded-2xl border border-[#E5E1D8] bg-[#F8F7F4] hover:bg-[#F1EFEA] active:scale-95 text-xl font-bold tabular disabled:opacity-40">${d}</button>`).join('')}
+                <button type="button" onclick="clearPin()" class="h-14 rounded-2xl border border-[#E5E1D8] bg-[#F8F7F4] text-sm font-semibold text-[#57534E]">Hapus</button>
+                <button type="button" ${isLocked?'disabled':''} onclick="pressPin('0')" class="h-14 rounded-2xl border border-[#E5E1D8] bg-[#F8F7F4] hover:bg-[#F1EFEA] active:scale-95 text-xl font-bold tabular disabled:opacity-40">0</button>
+                <button type="button" onclick="backspacePin()" class="h-14 rounded-2xl border border-[#E5E1D8] bg-[#F8F7F4] text-base font-bold text-[#57534E]">⌫</button>
+              </div>
+            `}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDashboard() {
+      const d = computeDashboard();
+      const isAdmin = state.currentUser.role === 'admin';
+      const [yStr, mStr] = state.periodMonth.split('-');
+      return `
+        <div class="space-y-5">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h1 class="text-2xl sm:text-[28px] font-extrabold tracking-tight text-[#1C1917]">Dashboard Bulanan</h1>
+              <p class="text-sm text-[#57534E] mt-1">Ringkasan member, saldo deposit, &amp; reach out · <strong>${fmtPeriod(state.periodMonth)}</strong> ${!isAdmin ? `<span class="ml-1 inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-[#F1EFEA] border border-[#D1CBC0] text-[#57534E]">Read-Only Kasir</span>` : ''}</p>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <select class="sd-input !w-auto min-w-[130px]" onchange="state.periodMonth='${yStr}-'+this.value;render()">
+                ${MONTH_NAMES.map((mn, i) => {
+                  const v = String(i + 1).padStart(2, '0');
+                  return `<option value="${v}" ${v === mStr ? 'selected' : ''}>${mn}</option>`;
+                }).join('')}
+              </select>
+              <select class="sd-input !w-auto min-w-[92px] tabular" onchange="state.periodMonth=this.value+'-${mStr}';render()">
+                ${['2025','2026','2027'].map(y => `<option value="${y}" ${y === yStr ? 'selected' : ''}>${y}</option>`).join('')}
+              </select>
+              ${isAdmin ? `<button type="button" onclick="toast('Export CSV tersedia pada build produksi (API Admin-only).','info')" class="touch-btn px-4 rounded-xl border border-[#D1CBC0] bg-white hover:bg-[#F1EFEA] text-sm font-semibold">Export CSV</button>` : ''}
+            </div>
+          </div>
+
+          <!-- Quick Pending Reach Out Banner -->
+          <div class="sd-card px-4 py-3.5 flex flex-wrap items-center justify-between gap-3" style="background:${d.pending > 0 ? 'var(--sd-copper-soft)' : 'var(--sd-forest-soft)'};border-color:${d.pending > 0 ? 'var(--sd-copper-border)' : 'var(--sd-forest-border)'}">
+            <div class="text-sm font-semibold text-[#1C1917]">
+              ${d.pending > 0
+                ? `Masih ada <strong class="tabular">${d.pending} tamu</strong> belum di-reach out bulan ${fmtPeriod(state.periodMonth)} (tidak termasuk ${d.stopCount} kontak STOP).`
+                : `Semua tamu aktif sudah di-reach out bulan ${fmtPeriod(state.periodMonth)}!`}
+            </div>
+            <button type="button" onclick="jumpPending()" class="touch-btn px-4 rounded-xl text-xs sm:text-sm font-bold text-white" style="background:${d.pending > 0 ? '#B45309' : '#14532D'}">Lihat yang Belum Reach Out Bulan Ini →</button>
+          </div>
+
+          <!-- KPI Cards -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+            <div class="rounded-2xl p-5 text-white shadow-sm" style="background:#14532D">
+              <div class="text-xs font-semibold opacity-80">Total Saldo Deposit Mengendap</div>
+              <div class="text-2xl font-extrabold tabular mt-1.5">${fmtRp(d.totalDep)}</div>
+              <div class="text-xs opacity-80 tabular mt-2">Top-Up: ${fmtRp(d.topUpMonth)} · Pakai: ${fmtRp(d.spendMonth)}</div>
+            </div>
+            <div class="sd-card p-5">
+              <div class="text-xs font-semibold text-[#57534E]">Total Member VIP</div>
+              <div class="text-2xl font-extrabold tabular mt-1.5">${d.totalVip}</div>
+              <div class="text-xs text-[#78716C] mt-2">Deposit + 7% &amp; Free Parkir</div>
+            </div>
+            <div class="sd-card p-5">
+              <div class="text-xs font-semibold text-[#57534E]">Member Reguler</div>
+              <div class="text-2xl font-extrabold tabular mt-1.5">${d.totalReg}</div>
+              <div class="text-xs text-[#78716C] mt-2">7% + Free Parkir tanpa deposit</div>
+            </div>
+            <div class="sd-card p-5">
+              <div class="text-xs font-semibold text-[#57534E]">CS Reguler (Non-Member)</div>
+              <div class="text-2xl font-extrabold tabular mt-1.5">${d.totalCs}</div>
+              <div class="text-xs text-[#78716C] mt-2">Total semua kontak: <strong class="tabular">${d.totalAll}</strong></div>
+            </div>
+            <div class="sd-card p-5">
+              <div class="text-xs font-semibold text-[#57534E]">Sudah Reach Out</div>
+              <div class="text-2xl font-extrabold tabular mt-1.5">${d.reached}</div>
+              <div class="text-xs text-[#78716C] mt-2 tabular">Dari ${d.eligible} kontak aktif</div>
+            </div>
+            <div class="sd-card p-5">
+              <div class="text-xs font-semibold text-[#57534E]">% Cakupan Reach Out</div>
+              <div class="text-2xl font-extrabold tabular mt-1.5">${fmtPct(d.coverage)}</div>
+              <div class="text-xs text-[#78716C] mt-2 tabular">Belum: ${d.pending} · <span class="text-[#B91C1C] font-semibold">STOP: ${d.stopCount}</span></div>
+            </div>
+            <div class="sd-card p-5">
+              <div class="text-xs font-semibold text-[#57534E]">Upgrade Segmen Bulan Ini</div>
+              <div class="text-2xl font-extrabold tabular mt-1.5">${state.upgradesCountThisMonth}</div>
+              <div class="text-xs text-[#78716C] mt-2">CS → Reguler/VIP &amp; Reguler → VIP</div>
+            </div>
+            <div class="sd-card p-5">
+              <div class="text-xs font-semibold text-[#57534E]">Kunjungan Ulang (Repeat)</div>
+              <div class="text-2xl font-extrabold tabular mt-1.5">${d.repeatCount}</div>
+              <div class="text-xs text-[#78716C] mt-2">Tercatat di visit_logs</div>
+            </div>
+          </div>
+
+          <!-- Charts Row -->
+          <div class="grid grid-cols-1 xl:grid-cols-[1.2fr_1fr] gap-4">
+            <div class="sd-card p-5">
+              <h2 class="text-base font-bold text-[#1C1917]">Pendaftar Baru per Bulan (${d.year})</h2>
+              <p class="text-xs text-[#78716C] mb-4">Terpisah: Member VIP Baru, Member Reguler Baru, &amp; CS Reguler Baru</p>
+              ${buildBarChartSvg(d.monthly)}
+            </div>
+
+            <div class="sd-card p-5">
+              <h2 class="text-base font-bold text-[#1C1917]">Total Input per Server (Sepanjang Masa)</h2>
+              <p class="text-xs text-[#78716C] mb-3">All-time · tidak ikut filter bulan ${state.periodMonth}</p>
+              <div class="flex flex-wrap gap-1.5 mb-4">
+                ${[['all','Semua'],['member_vip','Member VIP'],['member_reguler','Member Reguler'],['cs_reguler','CS Reguler']].map(([k, lbl]) => `
+                  <button type="button" onclick="state.donutSegment='${k}';state.donutHover=null;render()" class="px-3 py-1.5 rounded-full text-xs font-semibold border transition ${state.donutSegment===k ? 'bg-[#14532D] border-[#14532D] text-white' : 'bg-white border-[#D1CBC0] text-[#57534E] hover:bg-[#F1EFEA]'}">${lbl}</button>
+                `).join('')}
+              </div>
+              <div class="flex flex-col md:flex-row items-center gap-5">
+                ${buildDonutSvg(d.donut.slices, d.donut.total)}
+                <div class="w-full flex flex-col gap-2">
+                  ${d.donut.slices.map((s, i) => `
+                    <div onmouseenter="state.donutHover=${i};render()" onmouseleave="state.donutHover=null;render()" class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs cursor-pointer transition ${state.donutHover===i ? 'bg-[#EBF3EE]' : 'bg-[#F8F7F4]'}">
+                      <span class="flex items-center gap-2 min-w-0">
+                        <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${s.color}"></span>
+                        <span class="truncate font-semibold ${!s.is_active ? 'italic text-[#78716C]' : 'text-[#1C1917]'}">${esc(s.label)}</span>
+                      </span>
+                      <span class="flex items-center gap-2.5 tabular shrink-0">
+                        <strong class="text-[#1C1917]">${s.count}</strong>
+                        <span class="text-[#78716C] w-11 text-right">${fmtPct(s.pct)}</span>
+                      </span>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Table Jan-Des -->
+          <div class="sd-card overflow-hidden">
+            <div class="px-5 pt-5 pb-3">
+              <h2 class="text-base font-bold text-[#1C1917]">Tabel Pendaftar Baru Jan – Des ${d.year}</h2>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-sm border-collapse">
+                <thead>
+                  <tr class="bg-[#F8F7F4] border-y border-[#E5E1D8] text-xs font-bold uppercase tracking-wider text-[#78716C]">
+                    <th class="text-left py-3 px-5">Bulan</th>
+                    <th class="text-right py-3 px-4">Member VIP Baru</th>
+                    <th class="text-right py-3 px-4">Member Reguler Baru</th>
+                    <th class="text-right py-3 px-4">CS Reguler Baru</th>
+                    <th class="text-right py-3 px-5">Total Baru</th>
+                  </tr>
+                </thead>
+                <tbody class="tabular divide-y divide-[#E5E1D8]">
+                  ${d.monthly.map((m, idx) => `
+                    <tr class="${m.month === state.periodMonth ? 'bg-[#EBF3EE] font-bold' : ''}">
+                      <td class="py-2.5 px-5">${MONTH_NAMES[idx]} ${m.month === state.periodMonth ? `<span class="ml-1.5 text-xs px-2 py-0.5 rounded-full bg-white text-[#14532D] border border-[#BDD5C5]">Aktif</span>` : ''}</td>
+                      <td class="py-2.5 px-4 text-right font-bold text-[#14532D]">${m.vip}</td>
+                      <td class="py-2.5 px-4 text-right">${m.reg}</td>
+                      <td class="py-2.5 px-4 text-right">${m.cs}</td>
+                      <td class="py-2.5 px-5 text-right font-extrabold">${m.total}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderContactList(seg) {
+      const dateField = seg === 'member_vip' ? 'vip_deposit_joined_at' : seg === 'member_reguler' ? 'member_registered_at' : 'registered_at';
+      let rows = state.contacts.filter(c => c.segment === seg);
+      if (state.serverFilter !== 'all') rows = rows.filter(c => c.created_by_server_name === state.serverFilter);
+      if (state.searchQuery.trim()) {
+        const q = state.searchQuery.trim().toLowerCase();
+        const dq = q.replace(/\D/g, '');
+        rows = rows.filter(c => c.name.toLowerCase().includes(q) || (dq.length >= 2 && c.phone_wa.includes(dq)));
+      }
+      if (state.pendingOnly) {
+        rows = rows.filter(c => {
+          if (c.opt_out_stop) return false;
+          const rl = getReachLog(c.id, state.periodMonth);
+          return !rl || rl.status === 'pending';
+        });
+      }
+      if (state.filterMonthOnly) {
+        rows = rows.filter(c => (c[dateField] || c.registered_at || '').startsWith(state.periodMonth));
+      }
+      rows.sort((a, b) => {
+        const da = a[dateField] || a.registered_at || '';
+        const db = b[dateField] || b.registered_at || '';
+        return state.sortDir === 'desc' ? db.localeCompare(da) : da.localeCompare(db);
+      });
+      const srvActive = new Map(state.servers.map(s => [s.name, s.is_active]));
+
+      return `
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div class="flex flex-wrap items-center gap-2">
+                <h1 class="text-2xl sm:text-[28px] font-extrabold tracking-tight text-[#1C1917]">${SEGMENT_LABELS[seg]}</h1>
+                <span class="px-2.5 py-1 rounded-full text-xs font-bold ${seg === 'member_vip' ? 'bg-[#14532D] text-white' : seg === 'member_reguler' ? 'bg-[#EBF3EE] text-[#14532D] border border-[#BDD5C5]' : 'bg-[#F1EFEA] text-[#57534E] border border-[#D1CBC0]'}">${SEGMENT_BADGES[seg]}</span>
+              </div>
+              <p class="text-sm text-[#57534E] mt-1">Urut otomatis berdasarkan ${seg==='member_vip'?'tanggal gabung VIP':seg==='member_reguler'?'tanggal daftar Member':'tanggal daftar awal'}</p>
+            </div>
+            <button type="button" onclick="openInputNew('${seg}')" class="touch-btn px-4 rounded-xl text-sm font-bold text-white" style="background:#14532D">+ Input Baru</button>
+          </div>
+
+          <div class="sd-card p-3.5 grid grid-cols-1 md:grid-cols-[1.7fr_1fr_1fr_auto] gap-2.5 items-center">
+            <input type="search" value="${esc(state.searchQuery)}" oninput="state.searchQuery=this.value;render();setTimeout(()=>{const el=document.getElementById('search-box');if(el){el.focus();el.setSelectionRange(el.value.length,el.value.length);}},0)" id="search-box" class="sd-input tabular" placeholder="Cari nama atau 4 digit terakhir WA..." />
+            <select class="sd-input" onchange="state.serverFilter=this.value;render()">
+              <option value="all">Semua Server</option>
+              ${state.servers.map(s => `<option value="${esc(s.name)}" ${state.serverFilter===s.name?'selected':''}>${esc(s.name)}${!s.is_active?' (Nonaktif)':''}</option>`).join('')}
+            </select>
+            <input type="month" class="sd-input tabular" value="${state.periodMonth}" onchange="if(this.value){state.periodMonth=this.value;render();}" />
+            <button type="button" onclick="state.sortDir=state.sortDir==='desc'?'asc':'desc';render()" class="touch-btn px-4 rounded-xl border border-[#D1CBC0] bg-white text-sm font-semibold whitespace-nowrap">${state.sortDir==='desc'?'↓ Terbaru':'↑ Terlama'}</button>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" onclick="state.pendingOnly=false;render()" class="px-3 py-1.5 rounded-full text-xs font-semibold border ${!state.pendingOnly?'bg-[#14532D] border-[#14532D] text-white':'bg-white border-[#D1CBC0] text-[#57534E]'}">Semua Reach Out</button>
+              <button type="button" onclick="state.pendingOnly=!state.pendingOnly;render()" class="px-3 py-1.5 rounded-full text-xs font-semibold border ${state.pendingOnly?'bg-[#14532D] border-[#14532D] text-white':'bg-white border-[#D1CBC0] text-[#57534E]'}">Belum Reach Out (${state.periodMonth})</button>
+              <button type="button" onclick="state.filterMonthOnly=!state.filterMonthOnly;render()" class="px-3 py-1.5 rounded-full text-xs font-semibold border ${state.filterMonthOnly?'bg-[#14532D] border-[#14532D] text-white':'bg-white border-[#D1CBC0] text-[#57534E]'}">Pendaftar ${state.periodMonth}</button>
+            </div>
+            <span class="text-xs font-semibold text-[#78716C] tabular">${rows.length} tamu</span>
+          </div>
+
+          <!-- Desktop Table -->
+          <div class="hidden md:block sd-card overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-sm border-collapse">
+                <thead>
+                  <tr class="bg-[#F8F7F4] border-b border-[#E5E1D8] text-xs font-bold uppercase tracking-wider text-[#78716C]">
+                    <th class="text-left py-3 px-4">Tamu &amp; No. WA</th>
+                    <th class="text-left py-3 px-4">Tanggal</th>
+                    <th class="text-left py-3 px-4">Server</th>
+                    ${seg === 'member_vip' ? `<th class="text-right py-3 px-4">Sisa Deposit</th>` : ''}
+                    <th class="text-left py-3 px-4">Reach Out ${state.periodMonth}</th>
+                    <th class="text-right py-3 px-4">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-[#E5E1D8]">
+                  ${rows.length === 0 ? `<tr><td colspan="6" class="py-10 text-center text-[#78716C]">Tidak ada tamu sesuai filter.</td></tr>` : rows.map(c => {
+                    const rl = getReachLog(c.id, state.periodMonth);
+                    const reached = rl && rl.status !== 'pending';
+                    const isSrvActive = srvActive.get(c.created_by_server_name);
+                    return `
+                      <tr onclick="openContact('${c.id}')" class="cursor-pointer transition ${c.opt_out_stop ? 'bg-[#FFF6F6] hover:bg-[#FDECEC]' : 'hover:bg-[#FAF9F6]'}">
+                        <td class="py-3.5 px-4">
+                          <div class="flex flex-wrap items-center gap-2">
+                            <strong class="text-[#1C1917]">${esc(c.name)}</strong>
+                            ${c.opt_out_stop ? `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-[#FDECEC] text-[#B91C1C] border border-[#F5C2C2]">STOP — Jangan Hubungi</span>` : ''}
+                          </div>
+                          <div class="text-xs text-[#78716C] tabular mt-0.5">${fmtPhone(c.phone_wa)} · ${esc(c.source)}</div>
+                        </td>
+                        <td class="py-3.5 px-4 text-xs tabular">${fmtDateShort(c[dateField] || c.registered_at)}</td>
+                        <td class="py-3.5 px-4 text-xs font-semibold">${esc(c.created_by_server_name)}${isSrvActive===false ? `<span class="block text-[#78716C] font-normal">(Nonaktif)</span>` : ''}</td>
+                        ${seg === 'member_vip' ? `<td class="py-3.5 px-4 text-right font-extrabold text-[#14532D] tabular">${fmtRp(c.deposit_balance)}</td>` : ''}
+                        <td class="py-3.5 px-4" onclick="event.stopPropagation()">
+                          ${c.opt_out_stop ? `<span class="text-xs font-semibold text-[#B91C1C]">Diblokir</span>` : `
+                            <label class="inline-flex items-center gap-2 min-h-[40px] px-3 rounded-xl border text-xs font-semibold cursor-pointer ${reached ? 'bg-[#EBF3EE] border-[#BDD5C5] text-[#14532D]' : 'bg-white border-[#E5E1D8] text-[#57534E]'}">
+                              <input type="checkbox" ${reached?'checked':''} onchange="toggleReachOut('${c.id}', this.checked)" class="w-4 h-4 accent-[#14532D]" />
+                              ${reached ? 'Sudah Reach Out' : 'Belum'}
+                            </label>
+                          `}
+                        </td>
+                        <td class="py-3.5 px-4 text-right" onclick="event.stopPropagation()">
+                          <div class="inline-flex gap-1.5">
+                            ${seg === 'member_reguler' ? `<button type="button" onclick="askUpgrade('${c.id}','member_vip')" class="px-3 py-2 rounded-xl text-xs font-bold bg-[#EBF3EE] text-[#14532D] border border-[#BDD5C5]">Upgrade VIP</button>` : ''}
+                            ${seg === 'cs_reguler' ? `<button type="button" onclick="askUpgrade('${c.id}','member_reguler')" class="px-2.5 py-2 rounded-xl text-xs font-bold bg-[#EBF3EE] text-[#14532D] border border-[#BDD5C5]">Reguler</button><button type="button" onclick="askUpgrade('${c.id}','member_vip')" class="px-2.5 py-2 rounded-xl text-xs font-bold bg-[#14532D] text-white">VIP</button>` : ''}
+                            <button type="button" onclick="openContact('${c.id}')" class="px-3 py-2 rounded-xl text-xs font-semibold border border-[#D1CBC0] bg-white">Detail</button>
+                          </div>
+                        </td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Mobile Cards -->
+          <div class="flex flex-col gap-3 md:hidden">
+            ${rows.map(c => {
+              const rl = getReachLog(c.id, state.periodMonth);
+              const reached = rl && rl.status !== 'pending';
+              return `
+                <div onclick="openContact('${c.id}')" class="sd-card p-4 space-y-3 ${c.opt_out_stop ? '!bg-[#FFF6F6] !border-[#F5C2C2]' : ''}">
+                  <div class="flex justify-between items-start gap-2">
+                    <div>
+                      <div class="font-bold text-base">${esc(c.name)}</div>
+                      <div class="text-xs text-[#57534E] tabular">${fmtPhone(c.phone_wa)} · ${esc(c.created_by_server_name)}</div>
+                    </div>
+                    ${c.opt_out_stop ? `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-[#FDECEC] text-[#B91C1C]">STOP</span>` : `<span class="text-xs text-[#78716C] tabular">${fmtDateShort(c[dateField] || c.registered_at)}</span>`}
+                  </div>
+                  ${seg === 'member_vip' ? `<div class="flex justify-between items-center px-3 py-2 rounded-xl bg-[#EBF3EE] border border-[#BDD5C5] text-sm"><span class="font-semibold text-[#14532D]">Sisa Deposit</span><strong class="font-extrabold text-[#14532D] tabular">${fmtRp(c.deposit_balance)}</strong></div>` : ''}
+                  <div class="flex gap-2 flex-wrap" onclick="event.stopPropagation()">
+                    ${!c.opt_out_stop ? `<label class="flex-1 inline-flex items-center justify-center gap-2 touch-btn px-3 rounded-xl border text-xs font-semibold ${reached?'bg-[#EBF3EE] border-[#BDD5C5] text-[#14532D]':'bg-white border-[#D1CBC0]'}"><input type="checkbox" ${reached?'checked':''} onchange="toggleReachOut('${c.id}', this.checked)" class="w-4 h-4 accent-[#14532D]"/>Reach Out</label>` : ''}
+                    ${seg === 'member_reguler' ? `<button type="button" onclick="askUpgrade('${c.id}','member_vip')" class="flex-1 touch-btn px-3 rounded-xl text-xs font-bold bg-[#14532D] text-white">Upgrade VIP</button>` : ''}
+                    ${seg === 'cs_reguler' ? `<button type="button" onclick="askUpgrade('${c.id}','member_reguler')" class="flex-1 touch-btn px-3 rounded-xl text-xs font-bold bg-[#EBF3EE] text-[#14532D]">Reguler</button><button type="button" onclick="askUpgrade('${c.id}','member_vip')" class="flex-1 touch-btn px-3 rounded-xl text-xs font-bold bg-[#14532D] text-white">VIP</button>` : ''}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAdmin() {
+      return `
+        <div class="space-y-5">
+          <div>
+            <h1 class="text-2xl sm:text-[28px] font-extrabold tracking-tight text-[#1C1917]">Kelola Akses, PIN &amp; Server</h1>
+            <p class="text-sm text-[#57534E] mt-1">Khusus Admin · Reset PIN 6 digit, soft-delete server resign, dan log keamanan</p>
+          </div>
+
+          <section class="sd-card p-5">
+            <h2 class="text-base font-bold mb-1">Akun Login &amp; PIN 6 Digit</h2>
+            <p class="text-xs text-[#78716C] mb-4">PIN disimpan dalam bentuk scrypt hash di server backend. 5x gagal mengunci akun 15 menit.</p>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+              ${state.users.map(u => {
+                const lk = u.locked_until && u.locked_until > Date.now();
+                return `
+                  <div class="rounded-xl border p-4 ${lk ? 'border-[#F5C2C2] bg-[#FFF7F7]' : 'border-[#E5E1D8] bg-[#F8F7F4]'}">
+                    <div class="flex items-center justify-between mb-2">
+                      <strong class="text-sm">${esc(u.name)}</strong>
+                      <span class="px-2 py-0.5 rounded-full text-xs font-bold ${lk ? 'bg-[#FDECEC] text-[#B91C1C]' : 'bg-[#EBF3EE] text-[#14532D]'}">${lk ? 'Terkunci' : 'Aktif'}</span>
+                    </div>
+                    <div class="text-xs text-[#78716C] mb-3 tabular">Role: ${u.role} · Gagal: ${u.failed_attempts}/5</div>
+                    <div class="flex gap-2">
+                      <button type="button" onclick="state.editingPinUserId='${u.id}';render()" class="flex-1 touch-btn px-3 rounded-xl border border-[#D1CBC0] bg-white text-xs font-semibold">Ganti PIN</button>
+                      ${lk ? `<button type="button" onclick="unlockUser('${u.id}')" class="touch-btn px-3 rounded-xl bg-[#EBF3EE] text-[#14532D] text-xs font-bold">Buka</button>` : ''}
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+            ${state.editingPinUserId ? `
+              <form onsubmit="saveNewPin(event)" class="mt-4 p-4 rounded-xl bg-[#EBF3EE] border border-[#BDD5C5] space-y-3">
+                <div class="text-sm font-bold text-[#14532D]">Ganti PIN untuk ${esc(state.users.find(x=>x.id===state.editingPinUserId)?.name || '')}</div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <input name="p1" type="password" inputmode="numeric" maxlength="6" required class="sd-input tabular" placeholder="PIN Baru (6 digit)" />
+                  <input name="p2" type="password" inputmode="numeric" maxlength="6" required class="sd-input tabular" placeholder="Ulangi PIN Baru" />
+                </div>
+                <div class="flex justify-end gap-2">
+                  <button type="button" onclick="state.editingPinUserId=null;render()" class="touch-btn px-4 rounded-xl border border-[#D1CBC0] bg-white text-xs font-semibold">Batal</button>
+                  <button type="submit" class="touch-btn px-4 rounded-xl bg-[#14532D] text-white text-xs font-bold">Simpan PIN</button>
+                </div>
+              </form>
+            ` : ''}
+          </section>
+
+          <section class="sd-card p-5">
+            <h2 class="text-base font-bold mb-1">Daftar Server Pembuat Member</h2>
+            <p class="text-xs text-[#78716C] mb-4">Nonaktifkan server resign menggunakan soft delete — nama server pada Donut Chart otomatis berlabel <em>(Nonaktif)</em>.</p>
+            <form onsubmit="addServer(event)" class="flex gap-2 mb-4 flex-wrap">
+              <input name="srv_name" class="sd-input flex-1 min-w-[200px]" placeholder="Nama server baru..." required />
+              <button type="submit" class="touch-btn px-4 rounded-xl bg-[#14532D] text-white text-sm font-bold">+ Tambah Server</button>
+            </form>
+            <div class="overflow-x-auto">
+              <table class="w-full text-sm border-collapse">
+                <thead><tr class="bg-[#F8F7F4] border-y border-[#E5E1D8] text-xs font-bold uppercase text-[#78716C]"><th class="text-left py-2.5 px-3">Server</th><th class="text-left py-2.5 px-3">Status</th><th class="text-right py-2.5 px-3">Aksi</th></tr></thead>
+                <tbody class="divide-y divide-[#E5E1D8]">
+                  ${state.servers.map(s => `
+                    <tr>
+                      <td class="py-2.5 px-3 font-semibold">${esc(s.name)}</td>
+                      <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded-full text-xs font-bold ${s.is_active ? 'bg-[#EBF3EE] text-[#14532D]' : 'bg-[#F1EFEA] text-[#57534E]'}">${s.is_active ? 'Aktif' : 'Nonaktif (Resign)'}</span></td>
+                      <td class="py-2.5 px-3 text-right">
+                        <button type="button" onclick="askToggleServer('${s.id}')" class="px-3 py-1.5 rounded-xl text-xs font-bold border ${s.is_active ? 'bg-[#FDECEC] text-[#B91C1C] border-[#F5C2C2]' : 'bg-[#EBF3EE] text-[#14532D] border-[#BDD5C5]'}">${s.is_active ? 'Nonaktifkan' : 'Aktifkan Kembali'}</button>
+                      </td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="sd-card overflow-hidden">
+            <div class="p-5 pb-3">
+              <h2 class="text-base font-bold">Log Keamanan &amp; Audit Trail</h2>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs border-collapse">
+                <thead><tr class="bg-[#F8F7F4] border-y border-[#E5E1D8] uppercase text-[#78716C]"><th class="text-left py-2.5 px-4">Waktu</th><th class="text-left py-2.5 px-4">Event</th><th class="text-left py-2.5 px-4">Aktor</th><th class="text-left py-2.5 px-4">Detail</th></tr></thead>
+                <tbody class="divide-y divide-[#E5E1D8]">
+                  ${state.securityLogs.slice(0, 15).map(l => `
+                    <tr>
+                      <td class="py-2.5 px-4 tabular whitespace-nowrap">${esc(l.created_at)}</td>
+                      <td class="py-2.5 px-4"><span class="px-2 py-0.5 rounded-full font-bold ${l.event_type.includes('LOCK')||l.event_type.includes('FAIL')||l.event_type.includes('DELETE') ? 'bg-[#FDECEC] text-[#B91C1C]' : 'bg-[#F1EFEA] text-[#57534E]'}">${esc(l.event_type)}</span></td>
+                      <td class="py-2.5 px-4 font-semibold">${esc(l.actor)}</td>
+                      <td class="py-2.5 px-4 text-[#57534E]">${esc(l.detail)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      `;
+    }
+
+    function renderInputDrawer() {
+      if (!state.inputOpen) return '';
+      const activeSrvs = state.servers.filter(s => s.is_active);
+      const isAdmin = state.currentUser.role === 'admin';
+      return `
+        <div class="fixed inset-0 z-40 bg-black/40 flex justify-end fade-in" onclick="state.inputOpen=false;render()">
+          <form onsubmit="submitNewContact(event)" onclick="event.stopPropagation()" class="w-full max-w-[500px] h-full bg-white shadow-2xl flex flex-col drawer-enter">
+            <div class="px-5 py-4 border-b border-[#E5E1D8] flex justify-between items-center">
+              <div><h2 class="text-lg font-extrabold">+ Input Tamu Baru</h2><p class="text-xs text-[#78716C]">Dicatat oleh ${esc(state.currentUser.name)}</p></div>
+              <button type="button" onclick="state.inputOpen=false;render()" class="w-10 h-10 rounded-xl hover:bg-[#F1EFEA] text-lg font-bold">✕</button>
+            </div>
+            <div class="flex-1 overflow-y-auto p-5 space-y-4">
+              <div>
+                <label class="block text-xs font-bold mb-1.5">Segmen *</label>
+                <select name="seg" class="sd-input">
+                  <option value="member_vip" ${state.inputDefaultSeg==='member_vip'?'selected':''}>Member VIP (Deposit + 7% &amp; Free Parkir)</option>
+                  <option value="member_reguler" ${state.inputDefaultSeg==='member_reguler'?'selected':''}>Member Reguler (7% + Free Parkir)</option>
+                  <option value="cs_reguler" ${state.inputDefaultSeg==='cs_reguler'?'selected':''}>CS Reguler (Non-Member)</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-bold mb-1.5">Created by (Server Aktif) *</label>
+                <select name="server_id" required class="sd-input">
+                  <option value="">-- Pilih Server Aktif --</option>
+                  ${activeSrvs.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-bold mb-1.5">Nama Tamu *</label>
+                <input name="name" required class="sd-input" placeholder="Contoh: Hendra Wijaya" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold mb-1.5">Nomor WhatsApp *</label>
+                <input name="phone" required type="tel" class="sd-input tabular" placeholder="0812xxxxxxxx" />
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-bold mb-1.5">Sumber *</label>
+                  <select name="source" class="sd-input">${SOURCES.map(s=>`<option value="${s}">${s}</option>`).join('')}</select>
+                </div>
+                <div>
+                  <label class="block text-xs font-bold mb-1.5">Bulan Ultah</label>
+                  <select name="birth_month" class="sd-input"><option value="">—</option>${MONTH_NAMES.map((m,i)=>`<option value="${i+1}">${m}</option>`).join('')}</select>
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-bold mb-1.5">Potongan Favorit</label>
+                <input name="favorite_cut" class="sd-input" placeholder="Wagyu Ribeye MB7+" />
+              </div>
+              <div class="p-3.5 rounded-xl border ${isAdmin ? 'bg-[#EBF3EE] border-[#BDD5C5]' : 'bg-[#F8F7F4] border-[#E5E1D8]'}">
+                <label class="block text-xs font-bold mb-1">Deposit Awal (Rp) — Member VIP ${isAdmin ? '(Admin)' : '(Khusus Admin)'}</label>
+                ${isAdmin
+                  ? `<input name="initial_deposit" inputmode="numeric" class="sd-input tabular" placeholder="Contoh: 2000000" />`
+                  : `<p class="text-xs text-[#78716C]">Akun Kasir tidak bisa mengisi deposit awal. Admin bisa melakukan Top-Up setelah data tersimpan.</p>`}
+              </div>
+              <div>
+                <label class="block text-xs font-bold mb-1.5">Catatan</label>
+                <textarea name="notes" rows="2" class="sd-input" placeholder="Preferensi meja / alergi..."></textarea>
+              </div>
+              <label class="flex items-start gap-2.5 p-3 rounded-xl border border-[#E5E1D8] bg-[#F8F7F4] text-xs cursor-pointer">
+                <input name="opt_in" type="checkbox" required class="w-4 h-4 mt-0.5 accent-[#14532D]" />
+                <span><strong>Opt-in WhatsApp (kepatuhan PP 33/2026)</strong> — Tamu setuju menerima info benefit member, menu spesial, &amp; komplimen ultah.</span>
+              </label>
+            </div>
+            <div class="px-5 py-3.5 border-t border-[#E5E1D8] bg-[#F8F7F4] flex justify-end gap-2">
+              <button type="button" onclick="state.inputOpen=false;render()" class="touch-btn px-4 rounded-xl border border-[#D1CBC0] bg-white text-sm font-semibold">Batal</button>
+              <button type="submit" class="touch-btn px-5 rounded-xl bg-[#14532D] text-white text-sm font-bold">Simpan Data</button>
+            </div>
+          </form>
+        </div>
+      `;
+    }
+
+    function renderDetailDrawer() {
+      const c = state.contacts.find(x => x.id === state.drawerContactId);
+      if (!c) return '';
+      const isAdmin = state.currentUser.role === 'admin';
+      const txList = state.depositTx.filter(t => t.contact_id === c.id);
+      const rLogs = state.reachOutLogs.filter(r => r.contact_id === c.id);
+      const vLogs = state.visitLogs.filter(v => v.contact_id === c.id);
+      const curR = getReachLog(c.id, state.periodMonth);
+      const templates = getWaTemplates(c);
+
+      return `
+        <div class="fixed inset-0 z-40 bg-black/40 flex justify-end fade-in" onclick="closeDrawer()">
+          <aside onclick="event.stopPropagation()" class="w-full max-w-[520px] h-full bg-white shadow-2xl flex flex-col drawer-enter">
+            <div class="px-5 py-4 border-b border-[#E5E1D8] flex justify-between items-start gap-2">
+              <div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <h2 class="text-lg font-extrabold text-[#1C1917]">${esc(c.name)}</h2>
+                  <span class="px-2 py-0.5 rounded-full text-xs font-bold ${c.segment==='member_vip'?'bg-[#14532D] text-white':'bg-[#EBF3EE] text-[#14532D]'}">${SEGMENT_LABELS[c.segment]}</span>
+                </div>
+                <p class="text-xs text-[#57534E] tabular mt-0.5">${fmtPhone(c.phone_wa)} · Created by: <strong>${esc(c.created_by_server_name)}</strong></p>
+              </div>
+              <button type="button" onclick="closeDrawer()" class="w-10 h-10 rounded-xl hover:bg-[#F1EFEA] text-lg font-bold shrink-0">✕</button>
+            </div>
+
+            <div class="flex-1 overflow-y-auto p-5 space-y-4">
+              ${c.opt_out_stop ? `<div class="rounded-xl p-3 text-xs font-bold" style="background:var(--sd-danger-soft);border:1px solid var(--sd-danger-border);color:var(--sd-danger)">STOP — Jangan Hubungi. Chat WA &amp; reach out dinonaktifkan otomatis.</div>` : ''}
+
+              ${c.segment === 'member_vip' ? `
+                <section class="rounded-2xl p-5 text-white space-y-3" style="background:#14532D">
+                  <div class="flex justify-between text-xs font-semibold opacity-80"><span>Sisa Saldo Deposit</span><span>Immutable ACID Ledger</span></div>
+                  <div class="text-3xl font-extrabold tabular">${fmtRp(c.deposit_balance)}</div>
+                  <div class="flex flex-wrap gap-2">
+                    <button type="button" onclick="state.txMode='spend';render()" class="flex-1 min-w-[140px] touch-btn px-3 rounded-xl bg-white text-[#14532D] text-xs font-bold">↓ Pakai / Potong Deposit</button>
+                    ${isAdmin ? `
+                      <button type="button" onclick="state.txMode='top_up';render()" class="touch-btn px-3 rounded-xl border border-white/30 bg-white/15 text-xs font-bold">+ Top-Up</button>
+                      <button type="button" onclick="state.txMode='adjustment';render()" class="touch-btn px-3 rounded-xl border border-white/30 bg-white/10 text-xs font-bold">Koreksi</button>
+                    ` : ''}
+                  </div>
+                </section>
+              ` : ''}
+
+              ${c.segment === 'member_vip' && state.txMode ? `
+                <form onsubmit="submitDepositTx(event)" class="rounded-2xl p-4 space-y-3 border" style="background:${state.txMode==='spend'?'var(--sd-copper-soft)':'var(--sd-forest-soft)'};border-color:${state.txMode==='spend'?'var(--sd-copper-border)':'var(--sd-forest-border)'}">
+                  <div class="flex justify-between items-center">
+                    <strong class="text-sm">${state.txMode==='spend'?'Pakai / Potong Deposit':state.txMode==='top_up'?'Top-Up Saldo (Admin)':'Koreksi Saldo (Admin)'}</strong>
+                    <button type="button" onclick="state.txMode=null;render()" class="text-xs font-bold px-2">✕</button>
+                  </div>
+                  ${state.txMode==='adjustment' ? `<div class="grid grid-cols-2 gap-2"><button type="button" onclick="state.txAdjDir='add';render()" class="touch-btn rounded-xl text-xs font-bold border ${state.txAdjDir==='add'?'bg-[#14532D] text-white border-[#14532D]':'bg-white border-[#D1CBC0]'}">+ Tambah</button><button type="button" onclick="state.txAdjDir='subtract';render()" class="touch-btn rounded-xl text-xs font-bold border ${state.txAdjDir==='subtract'?'bg-[#B91C1C] text-white border-[#B91C1C]':'bg-white border-[#D1CBC0]'}">- Kurangi</button></div>` : ''}
+                  <input name="amount" required inputmode="numeric" class="sd-input tabular" placeholder="Nominal (Rp)" />
+                  ${state.txMode==='spend' ? `<input name="bill_ref" required class="sd-input tabular" placeholder="No. Struk POS (mis. SD-202612-0145)" />` : ''}
+                  <input name="note" ${state.txMode==='adjustment'?'required':''} class="sd-input" placeholder="${state.txMode==='adjustment'?'Alasan koreksi (wajib)':'Catatan (opsional)'}" />
+                  <button type="submit" class="w-full touch-btn rounded-xl text-sm font-bold text-white" style="background:${state.txMode==='spend'?'#B45309':'#14532D'}">Lanjut Konfirmasi</button>
+                </form>
+              ` : ''}
+
+              <section class="sd-card p-4 space-y-2.5 text-sm">
+                <div class="grid grid-cols-2 gap-2.5 text-xs">
+                  <div><span class="text-[#78716C] block">Sumber</span><strong>${esc(c.source)}</strong></div>
+                  <div><span class="text-[#78716C] block">Bulan Ultah</span><strong>${c.birth_month ? MONTH_NAMES[c.birth_month-1] : '—'}</strong></div>
+                  <div><span class="text-[#78716C] block">Daftar Awal</span><strong class="tabular">${fmtDateShort(c.registered_at)}</strong></div>
+                  <div><span class="text-[#78716C] block">Potongan Favorit</span><strong>${esc(c.favorite_cut || '—')}</strong></div>
+                </div>
+                ${c.segment !== 'member_vip' ? `
+                  <div class="flex gap-2 pt-2">
+                    ${c.segment === 'cs_reguler' ? `<button type="button" onclick="askUpgrade('${c.id}','member_reguler')" class="flex-1 touch-btn rounded-xl text-xs font-bold bg-[#EBF3EE] text-[#14532D] border border-[#BDD5C5]">Upgrade Reguler</button>` : ''}
+                    <button type="button" onclick="askUpgrade('${c.id}','member_vip')" class="flex-1 touch-btn rounded-xl text-xs font-bold bg-[#14532D] text-white">Upgrade Member VIP</button>
+                  </div>
+                ` : ''}
+              </section>
+
+              <section class="sd-card p-4 space-y-2.5">
+                <h3 class="text-sm font-bold">Chat WhatsApp (3 Template Siap Kirim)</h3>
+                ${c.opt_out_stop ? `<p class="text-xs font-semibold text-[#B91C1C]">Dinonaktifkan karena status STOP — Jangan Hubungi.</p>` : templates.map(tpl => `
+                  <div class="p-3 rounded-xl bg-[#F8F7F4] border border-[#E5E1D8] space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <div><div class="text-xs font-bold">${esc(tpl.title)}</div><div class="text-xs text-[#78716C]">${esc(tpl.sub)}</div></div>
+                      <a href="https://wa.me/${c.phone_wa}?text=${encodeURIComponent(tpl.text)}" target="_blank" rel="noopener noreferrer" class="px-3 py-2 rounded-xl bg-[#14532D] text-white text-xs font-bold shrink-0">Chat WA ↗</a>
+                    </div>
+                    <p class="text-xs text-[#57534E] leading-relaxed">${esc(tpl.text)}</p>
+                  </div>
+                `).join('')}
+              </section>
+
+              ${c.segment === 'member_vip' ? `
+                <section class="sd-card p-4 space-y-2.5">
+                  <h3 class="text-sm font-bold">Riwayat Buku Besar Deposit</h3>
+                  ${txList.map(t => {
+                    const inc = t.balance_after >= t.balance_before;
+                    return `
+                      <div class="flex justify-between gap-2 p-3 rounded-xl bg-[#F8F7F4] border border-[#E5E1D8] text-xs">
+                        <div>
+                          <span class="px-2 py-0.5 rounded-full font-bold ${t.type==='top_up'?'bg-[#EBF3EE] text-[#14532D]':t.type==='spend'?'bg-[#FDF3E7] text-[#B45309]':'bg-[#F1EFEA] text-[#57534E]'}">${t.type==='top_up'?'Top-Up':t.type==='spend'?'Pemakaian':'Koreksi'}</span>
+                          ${t.bill_ref ? `<span class="ml-1 font-semibold text-[#57534E] tabular">${esc(t.bill_ref)}</span>` : ''}
+                          ${t.note ? `<div class="mt-1 text-[#1C1917]">${esc(t.note)}</div>` : ''}
+                          <div class="mt-1 text-[#78716C] tabular">${esc(t.created_by)} · ${esc(t.created_at)}</div>
+                        </div>
+                        <div class="text-right tabular shrink-0">
+                          <div class="font-extrabold text-sm ${inc?'text-[#14532D]':'text-[#B45309]'}">${inc?'+':'-'}${fmtRp(t.amount)}</div>
+                          <div class="text-[#78716C]">Saldo: ${fmtRp(t.balance_after)}</div>
+                        </div>
+                      </div>
+                    `;
+                  }).join('') || `<p class="text-xs text-[#78716C]">Belum ada transaksi.</p>`}
+                </section>
+              ` : ''}
+
+              ${!c.opt_out_stop ? `
+                <section class="sd-card p-4 space-y-2.5">
+                  <h3 class="text-sm font-bold">Log Reach Out (${state.periodMonth})</h3>
+                  <form onsubmit="submitReachLog(event)" class="space-y-2">
+                    <select name="status" class="sd-input">
+                      <option value="reached_out" ${curR?.status==='reached_out'?'selected':''}>Sudah Reach Out</option>
+                      <option value="replied" ${curR?.status==='replied'?'selected':''}>Membalas</option>
+                      <option value="returned" ${curR?.status==='returned'?'selected':''}>Kembali Berkunjung</option>
+                      <option value="pending" ${curR?.status==='pending'?'selected':''}>Pending</option>
+                    </select>
+                    <input name="note" class="sd-input" value="${esc(curR?.note||'')}" placeholder="Catatan reach out..." />
+                    <button type="submit" class="w-full touch-btn rounded-xl bg-[#EBF3EE] text-[#14532D] border border-[#BDD5C5] text-xs font-bold">Simpan Log ${state.periodMonth}</button>
+                  </form>
+                </section>
+              ` : ''}
+
+              <section class="sd-card p-4 space-y-2.5">
+                <div class="flex justify-between items-center">
+                  <h3 class="text-sm font-bold">Kunjungan Ulang (${vLogs.length})</h3>
+                  <button type="button" onclick="state.showVisitForm=!state.showVisitForm;render()" class="px-3 py-1.5 rounded-xl border border-[#D1CBC0] text-xs font-semibold">+ Catat</button>
+                </div>
+                ${state.showVisitForm ? `
+                  <form onsubmit="submitVisit(event)" class="p-3 rounded-xl bg-[#F8F7F4] border border-[#E5E1D8] space-y-2">
+                    <div class="grid grid-cols-2 gap-2">
+                      <input type="date" name="visit_date" value="2026-12-24" class="sd-input tabular" />
+                      <select name="visit_type" class="sd-input"><option value="reservation">Reservasi</option><option value="walk_in">Walk-in</option></select>
+                    </div>
+                    <div class="flex gap-3 text-xs font-semibold">
+                      <label class="flex items-center gap-1.5"><input type="checkbox" name="discount" checked class="accent-[#14532D]"/>Diskon 7%</label>
+                      <label class="flex items-center gap-1.5"><input type="checkbox" name="parking" checked class="accent-[#14532D]"/>Free Parkir</label>
+                    </div>
+                    <button type="submit" class="w-full touch-btn rounded-xl bg-[#14532D] text-white text-xs font-bold">Simpan Kunjungan</button>
+                  </form>
+                ` : ''}
+                ${vLogs.map(v => `<div class="flex justify-between px-3 py-2 rounded-xl bg-[#F8F7F4] text-xs tabular"><span><strong>${esc(v.visit_date)}</strong> · ${v.visit_type==='reservation'?'Reservasi':'Walk-in'}</span><span class="text-[#78716C]">${[v.discount_applied&&'7%',v.free_parking_applied&&'Free Parkir'].filter(Boolean).join(' + ')}</span></div>`).join('') || `<p class="text-xs text-[#78716C]">Belum ada log kunjungan.</p>`}
+              </section>
+
+              ${isAdmin ? `
+                <section class="p-3.5 rounded-xl border border-[#F5C2C2] bg-[#FFF8F8] flex flex-wrap gap-2">
+                  <button type="button" onclick="toggleStop('${c.id}')" class="flex-1 touch-btn px-3 rounded-xl text-xs font-bold border ${c.opt_out_stop?'bg-white border-[#D1CBC0]':'bg-[#FDECEC] text-[#B91C1C] border-[#F5C2C2]'}">${c.opt_out_stop?'Cabut Status STOP':'Tandai STOP — Jangan Hubungi'}</button>
+                  <button type="button" onclick="askDeleteContact('${c.id}')" class="touch-btn px-3 rounded-xl bg-[#B91C1C] text-white text-xs font-bold">Hapus Permanen</button>
+                </section>
+              ` : ''}
+            </div>
+          </aside>
+        </div>
+      `;
+    }
+
+    function renderConfirmModal() {
+      if (!state.confirmModal) return '';
+      const m = state.confirmModal;
+      const btnBg = m.variant === 'danger' ? '#B91C1C' : m.variant === 'copper' ? '#B45309' : '#14532D';
+      return `
+        <div class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 fade-in" onclick="state.confirmModal=null;render()">
+          <div onclick="event.stopPropagation()" class="w-full max-w-[420px] bg-white rounded-2xl p-6 shadow-2xl modal-pop">
+            <h3 class="text-base font-extrabold text-[#1C1917]">${esc(m.title)}</h3>
+            <p class="text-sm text-[#57534E] whitespace-pre-line mt-2 leading-relaxed">${esc(m.description)}</p>
+            <div class="flex justify-end gap-2 mt-5">
+              <button type="button" onclick="state.confirmModal=null;render()" class="touch-btn px-4 rounded-xl border border-[#D1CBC0] bg-white text-sm font-semibold">Batal</button>
+              <button type="button" id="confirm-ok-btn" class="touch-btn px-4 rounded-xl text-white text-sm font-bold" style="background:${btnBg}">${esc(m.confirmLabel)}</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function render() {
+      const root = document.getElementById('app');
+      if (!state.currentUser) {
+        root.innerHTML = renderLogin();
+        return;
+      }
+
+      const isAdmin = state.currentUser.role === 'admin';
+      const cntVip = state.contacts.filter(c=>c.segment==='member_vip').length;
+      const cntReg = state.contacts.filter(c=>c.segment==='member_reguler').length;
+      const cntCs = state.contacts.filter(c=>c.segment==='cs_reguler').length;
+
+      const mainHtml = state.activeTab === 'dashboard' ? renderDashboard()
+        : state.activeTab === 'admin' && isAdmin ? renderAdmin()
+        : renderContactList(state.activeTab);
+
+      root.innerHTML = `
+        <div class="min-h-screen flex" style="background:var(--sd-bg)">
+          <!-- Desktop Sidebar -->
+          <aside class="hidden lg:flex flex-col fixed inset-y-0 left-0 w-[252px] bg-white border-r border-[#E5E1D8] p-4 z-20">
+            <div class="flex items-center gap-3 pb-4 mb-4 border-b border-[#E5E1D8]">
+              ${logoSvg(40)}
+              <div><div class="text-sm font-extrabold leading-tight">Member Tracking</div><div class="text-xs text-[#78716C]">Steak Dept · Gading Serpong</div></div>
+            </div>
+            <button type="button" onclick="openInputNew()" class="w-full touch-btn rounded-xl bg-[#14532D] hover:bg-[#0F3F22] text-white text-sm font-bold mb-4">+ Input Baru</button>
+            <nav class="flex-1 space-y-1 text-sm font-semibold">
+              <div class="px-3 pt-1 pb-1 text-xs font-bold uppercase tracking-wider text-[#78716C]">Ringkasan</div>
+              <button type="button" onclick="setTab('dashboard')" class="w-full touch-btn px-3 rounded-xl flex items-center justify-between ${state.activeTab==='dashboard'?'bg-[#EBF3EE] text-[#14532D] border border-[#BDD5C5]':'text-[#57534E] hover:bg-[#F8F7F4]'}"><span>Dashboard Bulanan</span></button>
+              <div class="px-3 pt-3 pb-1 text-xs font-bold uppercase tracking-wider text-[#78716C]">3 Segmen Final</div>
+              <button type="button" onclick="setTab('member_vip')" class="w-full touch-btn px-3 rounded-xl flex items-center justify-between ${state.activeTab==='member_vip'?'bg-[#EBF3EE] text-[#14532D] border border-[#BDD5C5]':'text-[#57534E] hover:bg-[#F8F7F4]'}"><span>Member VIP</span><span class="px-2 py-0.5 rounded-full text-xs tabular ${state.activeTab==='member_vip'?'bg-white text-[#14532D]':'bg-[#F1EFEA]'}">${cntVip}</span></button>
+              <button type="button" onclick="setTab('member_reguler')" class="w-full touch-btn px-3 rounded-xl flex items-center justify-between ${state.activeTab==='member_reguler'?'bg-[#EBF3EE] text-[#14532D] border border-[#BDD5C5]':'text-[#57534E] hover:bg-[#F8F7F4]'}"><span>Member Reguler</span><span class="px-2 py-0.5 rounded-full text-xs tabular ${state.activeTab==='member_reguler'?'bg-white text-[#14532D]':'bg-[#F1EFEA]'}">${cntReg}</span></button>
+              <button type="button" onclick="setTab('cs_reguler')" class="w-full touch-btn px-3 rounded-xl flex items-center justify-between ${state.activeTab==='cs_reguler'?'bg-[#EBF3EE] text-[#14532D] border border-[#BDD5C5]':'text-[#57534E] hover:bg-[#F8F7F4]'}"><span>CS Reguler</span><span class="px-2 py-0.5 rounded-full text-xs tabular ${state.activeTab==='cs_reguler'?'bg-white text-[#14532D]':'bg-[#F1EFEA]'}">${cntCs}</span></button>
+              ${isAdmin ? `
+                <div class="px-3 pt-3 pb-1 text-xs font-bold uppercase tracking-wider text-[#78716C]">Administrasi</div>
+                <button type="button" onclick="setTab('admin')" class="w-full touch-btn px-3 rounded-xl flex items-center ${state.activeTab==='admin'?'bg-[#EBF3EE] text-[#14532D] border border-[#BDD5C5]':'text-[#57534E] hover:bg-[#F8F7F4]'}">Akses, PIN &amp; Server</button>
+              ` : ''}
+            </nav>
+            <div class="pt-3 border-t border-[#E5E1D8] space-y-2">
+              <div class="p-2.5 rounded-xl bg-[#F8F7F4] border border-[#E5E1D8] flex items-center gap-2.5">
+                <div class="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold" style="background:${isAdmin?'#14532D':'#3B5B7E'}">${isAdmin?'AD':'K'}</div>
+                <div class="leading-tight"><div class="text-xs font-bold">${esc(state.currentUser.name)}</div><div class="text-xs text-[#78716C] uppercase">${isAdmin?'Admin':'Kasir'}</div></div>
+              </div>
+              <button type="button" onclick="logout()" class="w-full touch-btn rounded-xl border border-[#D1CBC0] bg-white text-xs font-semibold hover:bg-[#F1EFEA]">Kunci Sesi / Ganti Akun</button>
+            </div>
+          </aside>
+
+          <!-- Main Area -->
+          <div class="flex-1 min-w-0 lg:ml-[252px] flex flex-col pb-24 lg:pb-8">
+            <header class="lg:hidden sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-[#E5E1D8] px-4 h-16 flex items-center justify-between">
+              <div class="flex items-center gap-2.5">${logoSvg(34)}<div class="leading-tight"><div class="text-xs font-extrabold">Member Tracking Steak Dept</div><div class="text-xs text-[#78716C]">${esc(state.currentUser.name)}</div></div></div>
+              <div class="flex items-center gap-1.5">
+                ${isAdmin ? `<button type="button" onclick="setTab('admin')" class="px-2.5 py-2 rounded-xl border border-[#E5E1D8] text-xs font-semibold">Admin</button>` : ''}
+                <button type="button" onclick="logout()" class="px-2.5 py-2 rounded-xl border border-[#E5E1D8] text-xs font-semibold">Kunci</button>
+              </div>
+            </header>
+
+            <main class="w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-5 lg:py-7">
+              ${mainHtml}
+            </main>
+          </div>
+
+          <!-- Mobile Bottom Nav -->
+          <nav class="lg:hidden fixed bottom-0 inset-x-0 h-[70px] bg-white/97 border-t border-[#E5E1D8] grid grid-cols-5 items-center px-1 z-20">
+            <button type="button" onclick="setTab('dashboard')" class="flex flex-col items-center text-xs font-semibold ${state.activeTab==='dashboard'?'text-[#14532D]':'text-[#78716C]'}"><span>📊</span><span>Dash</span></button>
+            <button type="button" onclick="setTab('member_vip')" class="flex flex-col items-center text-xs font-semibold ${state.activeTab==='member_vip'?'text-[#14532D]':'text-[#78716C]'}"><span>👑</span><span>VIP</span></button>
+            <button type="button" onclick="openInputNew()" class="mx-auto -mt-5 w-14 h-14 rounded-full bg-[#14532D] text-white text-2xl font-bold shadow-lg border-4 border-[#F8F7F4] flex items-center justify-center">+</button>
+            <button type="button" onclick="setTab('member_reguler')" class="flex flex-col items-center text-xs font-semibold ${state.activeTab==='member_reguler'?'text-[#14532D]':'text-[#78716C]'}"><span>👤</span><span>Reguler</span></button>
+            <button type="button" onclick="setTab('cs_reguler')" class="flex flex-col items-center text-xs font-semibold ${state.activeTab==='cs_reguler'?'text-[#14532D]':'text-[#78716C]'}"><span>🧾</span><span>CS Reg</span></button>
+          </nav>
+
+          ${renderInputDrawer()}
+          ${renderDetailDrawer()}
+          ${renderConfirmModal()}
+        </div>
+      `;
+
+      const confirmBtn = document.getElementById('confirm-ok-btn');
+      if (confirmBtn && state.confirmModal) {
+        confirmBtn.onclick = state.confirmModal.onConfirm;
+      }
+    }
+
+    render();
+  </script>
+</body>
+</html>
